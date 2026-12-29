@@ -32,6 +32,8 @@ try{
   Assert-PulseReviewedSetup071 $Version $digest
  }elseif($Version -ceq '0.7.2' -and (Get-AuthenticodeSignature -LiteralPath $file).Status -eq 'NotSigned'){
   Assert-PulseReviewedSetup072 $Version $digest
+ }elseif($Version -ceq '0.7.3' -and (Get-AuthenticodeSignature -LiteralPath $file).Status -eq 'NotSigned'){
+  Assert-PulseReviewedSetup073 $Version $digest
  }else{
   Assert-PulseSignature $file
  }

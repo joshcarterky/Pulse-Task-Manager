@@ -35,7 +35,7 @@ function Test-PulseSource {
  $PSNativeCommandUseErrorActionPreference=$true
  $tests=cargo test --locked --release -- --list
  if($LASTEXITCODE){throw 'Test discovery failed'}
- foreach($test in 'draw::pulse_brand_sizes','archive::private_session_round_trip','updates::tests::reject_tampering','meter::counts_only','tests::monitor_only_limits_actions','tests::close_guard','network::byte_accounting','network::local_transfer','tests::elevated_integration','updates::tests::signed_artifact'){
+ foreach($test in 'shortcut::tests::exact_shortcut','shortcut::tests::escape_only_once','shortcut::tests::isolated_startup_round_trip','draw::pulse_brand_sizes','archive::private_session_round_trip','updates::tests::reject_tampering','meter::counts_only','tests::monitor_only_limits_actions','tests::close_guard','network::byte_accounting','network::local_transfer','tests::elevated_integration','updates::tests::signed_artifact'){
   if("$test"+': test' -notin $tests){throw "Missing mandatory test $test"}
  }
 }
@@ -104,5 +104,11 @@ function Assert-PulseReviewedSetup071($Version,$Digest){
 function Assert-PulseReviewedSetup072($Version,$Digest){
  if($Version -cne '0.7.2' -or $Digest -cne '09C5820AB4E1A1466D215D9038143EC5E05D1F5B60B953BDAAF5F46DC2E9A63D'){
   throw 'Installer does not match the reviewed 0.7.2 build'
+ }
+}
+
+function Assert-PulseReviewedSetup073($Version,$Digest){
+ if($Version -cne '0.7.3' -or $Digest -cne 'CD8AACFB876EF232E84B79DC9F9245A747707BE2D637C9771B770CEF50756DB5'){
+  throw 'Installer does not match the reviewed 0.7.3 build'
  }
 }

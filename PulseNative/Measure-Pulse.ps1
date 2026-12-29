@@ -50,7 +50,12 @@ try{
   if($config.ImagePath -ne $expectedImage -or $config.Start -ne 3 -or $config.ObjectName -ne 'NT AUTHORITY\LocalService' -or ($config.RequiredPrivileges -join ',') -ne 'SeChangeNotifyPrivilege' -or $meter[0].ProcessName -ne 'pulse_meter'){throw 'Unexpected service configuration'}
   if($RequireService -and (Get-FileHash "$env:ProgramFiles/Pulse Network/pulse_meter.exe").Hash -ne (Get-FileHash (Join-Path (Split-Path $exe) 'pulse_meter.exe')).Hash){throw 'Service differs from candidate'}
  }elseif($RequireService){throw 'Service not used'}
- $targets=@($app)+$meter
+ $shortcut=@(Get-CimInstance Win32_Process -Filter "Name='Pulse.exe'" | Where-Object {$_.CommandLine -match ' --pulse-shortcut$'} | ForEach-Object {
+   if((Get-FileHash -LiteralPath $_.ExecutablePath).Hash -ne (Get-FileHash $exe).Hash){throw 'Shortcut helper differs from candidate'}
+   "Including shortcut helper $($_.ProcessId)" | Write-Host
+   Get-Process -Id $_.ProcessId
+ })
+ $targets=@($app)+$meter+$shortcut
  if($meter.Count -eq 0){
   Assert-PulseTrace $app.Id
   "Verified in-process traffic. Measuring Pulse $($app.Id) against Windows $($windows.Id)"
