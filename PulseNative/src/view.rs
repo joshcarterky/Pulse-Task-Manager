@@ -122,7 +122,7 @@ impl Ui {
         } else if !m.frame.cpu.is_finite() {
             ("Starting counters…", MINT)
         } else {
-            ("●   Live monitoring", MINT)
+            (live_label(RATES[m.rate]), MINT)
         };
         c.text(R(x, 6, 182, 64), msg, 13, col, 0);
         c.text(
@@ -1324,4 +1324,20 @@ fn speed_labels() {
     assert_eq!(speed(0.), "0 Mbps");
     assert_eq!(speed(0.00001), "<0.001 Mbps");
     assert_eq!(speed(1.25), "1.25 Mbps");
+}
+
+fn live_label(ms: u64) -> &'static str {
+    match ms {
+        500 => "●   Live   ·   0.5 s",
+        1000 => "●   Live   ·   1 s",
+        2000 => "●   Live   ·   2 s",
+        5000 => "●   Live   ·   5 s",
+        _ => "●   Live monitoring",
+    }
+}
+#[test]
+fn refresh_indicator_follows_settings() {
+    for ms in RATES {
+        assert!(live_label(ms).ends_with(&format!("{} s", ms as f64 / 1000.)));
+    }
 }

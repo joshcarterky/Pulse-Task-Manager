@@ -950,7 +950,7 @@ fn main() {
         let h = CreateWindowExW(
             0,
             cls.lpszClassName,
-            w!("Pulse"),
+            wide(concat!("Pulse ", env!("CARGO_PKG_VERSION"))).as_ptr(),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             (area.left + area.right - w) / 2,
             (area.top + area.bottom - ht) / 2,

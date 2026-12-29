@@ -2,6 +2,8 @@
 
 Open release/Pulse.exe or its identical copy release/PulseNative.exe. Both the UI and engine use Rust. No installer or .NET runtime is required. Pulse leaves the Windows Task Manager shortcut alone.
 
+The window title shows your installed version. The green Live indicator shows how often the statistics refresh. Change the interval in Settings.
+
 ## Signed updates
 
 Open Settings → Check for updates, or leave Auto-check enabled to check GitHub at startup and once every 24 hours while Pulse runs. These checks request a small release manifest over HTTPS. The updater sends no application statistics. GitHub receives ordinary connection metadata. Disable Auto-check in Settings to check only on demand.
