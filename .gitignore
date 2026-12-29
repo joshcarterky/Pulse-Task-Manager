@@ -1,0 +1,10 @@
+bin/
+obj/
+work/
+release/
+/Pulse/
+/PulseRust/
+*.pfx
+*.key
+*.pem
+*.dmp
