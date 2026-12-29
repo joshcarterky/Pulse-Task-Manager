@@ -75,3 +75,9 @@ For the older comparison, run Compare.ps1 in PowerShell 7.4 or later with Python
 ## Limits
 
 Pulse does not duplicate all Windows commands, counters, protected process access, packaged startup entries or historical system accounting. Windows Task Manager remains available. The Windows snapshot layout and startup log format can change. Live startup writes, service actions, user session changes, long sessions, physical multi-monitor transitions, accessibility, other Windows builds and independent review remain unverified.
+
+## Ctrl+Shift+Esc
+
+In Settings, select **Open Pulse with Ctrl+Shift+Esc** and confirm. Clear it to restore Windows Task Manager immediately. The option starts off. It uses a per-user sign-in helper and requires no administrator access. Closing the Pulse window leaves this helper running. If Windows disables its startup entry, turn the option off and back on and check Windows Startup apps.
+
+The shortcut opens Pulse or restores its existing window. Windows may limit focus changes or shortcut interception on elevated or secure desktops. Windows Task Manager remains available through Ctrl+Alt+Delete or the **Windows Task Manager** button in Settings. Uninstalling Pulse removes its shortcut registration.

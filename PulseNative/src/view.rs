@@ -1189,13 +1189,29 @@ impl Ui {
             0,
             DT_WORDBREAK,
         );
+        self.checkbox(
+            c,
+            R(224, 562, 296, 34),
+            "Open Pulse with Ctrl+Shift+Esc",
+            crate::shortcut::enabled(),
+            Action::Shortcut,
+        );
         c.text(
-            R(224, 562, width, 23),
-            "Ctrl+F   Search        Ctrl+1 to Ctrl+9   Switch views",
+            R(524, 562, width - 300, 34),
+            "Off restores Windows Task Manager.",
             13,
             DIM,
             0,
         );
+        if h >= 650 {
+            c.text(
+                R(224, 604, width, 23),
+                "Ctrl+F   Search        Ctrl+1 to Ctrl+9   Switch views",
+                13,
+                DIM,
+                0,
+            );
+        }
     }
     fn checkbox(&mut self, c: &mut Canvas, r: R, label: &str, checked: bool, action: Action) {
         let box_rect = R(r.0 + 5, r.1 + (r.3 - 18) / 2, 18, 18);

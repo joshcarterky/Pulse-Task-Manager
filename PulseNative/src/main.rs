@@ -11,6 +11,7 @@ mod meter;
 mod model;
 mod network;
 mod sensors;
+mod shortcut;
 mod startup;
 mod system;
 #[cfg(test)]
@@ -221,6 +222,25 @@ fn run_action(hwnd: HWND, action: Action) {
     unsafe {
         let mut message = None;
         match &action {
+            Action::Shortcut => {
+                let enabled = shortcut::enabled();
+                if !enabled && APP.with_borrow(|s| s.as_ref().is_some_and(|a| a.m.monitor_only)) {
+                    system::warning(
+                        hwnd,
+                        "Turn off Monitor only before enabling a sign-in shortcut.",
+                    );
+                } else if (enabled
+                    || system::confirm(
+                        hwnd,
+                        "Open Pulse with Ctrl+Shift+Esc?\n\nA small helper will run at sign-in and stay active when Pulse closes. It checks for this shortcut locally without saving or sending keys. Turn this off to restore the Windows shortcut.",
+                    ))
+                    && let Err(reason) = shortcut::change(!enabled)
+                {
+                    system::warning(hwnd, reason);
+                }
+                invalidate(hwnd);
+                return;
+            }
             Action::Compact => {
                 toggle_compact(hwnd);
                 return;
@@ -1176,6 +1196,9 @@ fn main() {
         std::process::exit(1)
     }
 
+    if std::env::args().nth(1).as_deref() == Some("--pulse-shortcut") {
+        std::process::exit(shortcut::listen());
+    }
     if std::env::args().nth(1).as_deref() == Some("--verify-release") {
         std::process::exit(if updates::verify_published().is_ok() {
             0

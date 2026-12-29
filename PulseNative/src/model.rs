@@ -110,6 +110,7 @@ pub enum Action {
     Close(Row, bool),
     Rate(usize),
     Top,
+    Shortcut,
     AutoNet,
     Update,
     AutoUpdates,

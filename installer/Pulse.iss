@@ -1,4 +1,4 @@
-#define Version "0.7.2"
+#define Version "0.7.3"
 [Setup]
 SetupIconFile=..\assets\Pulse.ico
 AppId={{891E3B76-2A7E-4EA3-B4E4-1CE52541CEEF}
@@ -45,6 +45,7 @@ Name: "{app}\Start test"; Filename: "{app}\Pulse.exe"; IconFilename: "{app}\Puls
 Name: "{app}\Desktop test"; Filename: "{app}\Pulse.exe"; IconFilename: "{app}\Pulse.ico"; Tasks: desktopicon; Check: PortableTest
 
 [Run]
+Filename: "{app}\Pulse.exe"; Parameters: "--pulse-shortcut"; Flags: nowait; Check: RestartShortcut
 Filename: "{app}\Pulse.exe"; Parameters: "--after-update"; Flags: nowait; Check: IsUpdate
 Filename: "{app}\Pulse.exe"; Description: "Launch Pulse Task Manager"; Flags: nowait postinstall skipifsilent
 
@@ -63,4 +64,55 @@ end;
 function PortableTest: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:PULSETEST|0}') = '1');
+end;
+
+const
+  ShortcutKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  ShortcutName = 'Pulse Task Manager Shortcut';
+
+function OwnShortcut: Boolean;
+var
+  Cmd: String;
+begin
+  Result := RegQueryStringValue(HKCU, ShortcutKey, ShortcutName, Cmd) and
+    (Cmd = ExpandConstant('"{app}\Pulse.exe" --pulse-shortcut'));
+end;
+
+function RestartShortcut: Boolean;
+begin
+  Result := not PortableTest and OwnShortcut;
+end;
+
+function StopShortcut: Boolean;
+var
+  H: HWND;
+  I: Integer;
+begin
+  H := FindWindowByClassName('PulseShortcutWindow.v1');
+  Result := H = 0;
+  if Result then Exit;
+  PostMessage(H, $0010, 0, 0);
+  for I := 1 to 50 do begin
+    Sleep(50);
+    Result := FindWindowByClassName('PulseShortcutWindow.v1') = 0;
+    if Result then begin
+      Sleep(150);
+      Exit;
+    end;
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if RestartShortcut and not StopShortcut then
+    Result := 'Close the Pulse shortcut helper and retry.';
+end;
+
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+begin
+  if (Step = usUninstall) and OwnShortcut then begin
+    StopShortcut;
+    RegDeleteValue(HKCU, ShortcutKey, ShortcutName);
+  end;
 end;
