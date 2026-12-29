@@ -167,27 +167,19 @@ fn render_screens() {
                 }
                 m.sort = 5;
 
-                // Sample statistics with local icons for the apps shown in the report.
-                let live = Engine::default().sample(cores()).unwrap();
+                // A clean Windows runner has no interactive desktop apps to sample.
                 m.frame.rows.clear();
-                for name in ["ChatGPT", "Discord", "explorer", "chrome", "Codex"] {
-                    if let Some(app) = live
-                        .rows
-                        .iter()
-                        .find(|r| r.name.eq_ignore_ascii_case(name) && !r.path.is_empty())
-                    {
-                        let id = m.frame.rows.len() as u32 + 10;
-                        m.frame.rows.push(Row {
-                            id,
-                            name: name.to_owned(),
-                            path: app.path.clone(),
-                            cpu: 20. - id as f64,
-                            ram: 123456789,
-                            io: 0.5,
-                            gpu: 0.2,
-                            ..Default::default()
-                        });
-                    }
+                for name in ["Chat", "Editor", "Files", "Browser", "Notes"] {
+                    let id = m.frame.rows.len() as u32 + 10;
+                    m.frame.rows.push(Row {
+                        id,
+                        name: name.to_owned(),
+                        cpu: 20. - id as f64,
+                        ram: 123456789,
+                        io: 0.5,
+                        gpu: 0.2,
+                        ..Default::default()
+                    });
                 }
             }
             m.compact = i == 21;
