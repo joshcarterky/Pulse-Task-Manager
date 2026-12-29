@@ -4,9 +4,15 @@ A lightweight Windows x64 task manager written in Rust. Pulse shows per-process 
 
 **[Download the latest release](https://github.com/joshcarterky/Pulse-Task-Manager/releases/latest)** · [User guide](PulseNative/README.md) · [Build and release](installer/README.md)
 
+[![Windows build](https://github.com/joshcarterky/Pulse-Task-Manager/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/joshcarterky/Pulse-Task-Manager/actions/workflows/windows.yml) · [MIT license](LICENSE) · [Privacy](PRIVACY.md) · [Report a vulnerability](SECURITY.md)
+
+## Code signing policy
+
+Read the [code signing policy](CODE_SIGNING.md) before installing. The current installer has no Authenticode signature. GitHub Actions builds are for testing. Use Releases for installation.
+
 ## Install
 
-Download the setup executable from Releases. The installer runs for your Windows account and offers a desktop shortcut. Windows Task Manager stays available. The installer does not have a Windows Authenticode certificate.
+Download the setup executable from Releases. The installer runs for your Windows account and offers a desktop shortcut. Windows Task Manager stays available.
 
 Windows may ask you to approve a separate counter helper when Pulse starts. It measures bytes per process and exits with Pulse. Declining the prompt leaves the other monitoring features available. To stop the startup prompt, disable **Show app speeds at launch** in Settings.
 
@@ -27,3 +33,11 @@ Use a Windows x64 Rust toolchain. This project was tested with Rust 1.101.0 and 
     cargo clippy --locked --all-targets -- -D warnings
 
 The release binary is target/release/pulse_native.exe. See the user guide for feature limits and test details.
+
+## Reproduce the Windows build
+
+Run `./installer/Build-Candidate.ps1` from the repository root in PowerShell 7.4 or newer with the Windows SDK and .NET Framework 4.x installed. The script embeds and checks Windows version information and launches an isolated smoke test. The unsigned output is under PulseNative/target/candidate.
+
+## License
+
+Pulse is available under the [MIT license](LICENSE). Third-party components retain their own licenses, including [roxmltree](PulseNative/roxmltree-LICENSE-MIT.txt).
