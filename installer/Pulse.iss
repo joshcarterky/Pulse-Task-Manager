@@ -1,4 +1,4 @@
-#define Version "0.7.0"
+#define Version "0.7.1"
 [Setup]
 AppId={{891E3B76-2A7E-4EA3-B4E4-1CE52541CEEF}
 AppName=Pulse Task Manager
@@ -40,13 +40,13 @@ Name: "{userprograms}\Pulse Task Manager"; Filename: "{app}\Pulse.exe"; Check: n
 Name: "{userdesktop}\Pulse Task Manager"; Filename: "{app}\Pulse.exe"; Tasks: desktopicon; Check: not PortableTest
 
 [Run]
-Filename: "{app}\Pulse.exe"; Flags: nowait; Check: IsUpdate
+Filename: "{app}\Pulse.exe"; Parameters: "--after-update"; Flags: nowait; Check: IsUpdate
 Filename: "{app}\Pulse.exe"; Description: "Launch Pulse Task Manager"; Flags: nowait postinstall skipifsilent
 
 [Code]
 function IsUpdate: Boolean;
 begin
-  Result := WizardSilent and not (ExpandConstant('{param:PULSETEST|0}') = '1') and (ExpandConstant('{param:PULSEUPDATE|0}') = '1');
+  Result := WizardSilent and (ExpandConstant('{param:PULSEUPDATE|0}') = '1');
 end;
 
 function InitializeSetup: Boolean;

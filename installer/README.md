@@ -1,5 +1,9 @@
 # Pulse Task Manager setup
 
+After an in-app update, setup relaunches Pulse with `--after-update`. Pulse restores a hidden or minimized window and requests foreground focus once. If Windows denies activation, the taskbar button flashes. Normal launches keep their existing behavior.
+
+After building a local installer, run `./Check-Foreground.ps1` from this folder on an unlocked Windows desktop. Leave focus alone during the test. It uses a disposable installation and profile, checks the new window after setup exits, then closes and uninstalls only the test copy.
+
 Use Inno Setup 6 on Windows. Build from this directory after checking the release executable against the known working version.
 
     & "$env:LOCALAPPDATA/Programs/Inno Setup 6/ISCC.exe" Pulse.iss

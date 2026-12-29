@@ -297,11 +297,14 @@ pub fn install(r: Release) -> Checked<()> {
         .read_to_end(&mut bytes)
         .map_err(|_| io)?;
     verify(&r, &bytes)?;
-    std::process::Command::new(&path)
+    let setup = std::process::Command::new(&path)
         .current_dir(&folder)
         .args(["/SILENT", "/NORESTART", "/PULSEUPDATE=1"])
         .spawn()
         .map_err(|_| "Setup could not start.")?;
+    // Pass activation permission only to the verified setup process. Windows
+    // may decline if the user has already switched away during the download.
+    unsafe { AllowSetForegroundWindow(setup.id()) };
     Ok(())
 }
 

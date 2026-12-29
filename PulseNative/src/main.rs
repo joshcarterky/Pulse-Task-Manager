@@ -1147,6 +1147,27 @@ unsafe extern "system" fn wnd(h: HWND, msg: u32, wp: usize, lp: isize) -> isize 
         result.unwrap_or_else(|| DefWindowProcW(h, msg, wp, lp))
     }
 }
+fn activate_after_update(h: HWND) {
+    unsafe {
+        // The first ShowWindow can inherit a hidden or minimized launch state.
+        if IsIconic(h) != 0 {
+            ShowWindow(h, SW_RESTORE);
+        } else if IsWindowVisible(h) == 0 {
+            ShowWindow(h, SW_SHOW);
+        }
+        if GetForegroundWindow() != h && SetForegroundWindow(h) == 0 {
+            // Respect Windows focus protection. Never pin Pulse above other apps.
+            FlashWindowEx(&FLASHWINFO {
+                cbSize: size_of::<FLASHWINFO>() as u32,
+                hwnd: h,
+                dwFlags: FLASHW_TRAY,
+                uCount: 3,
+                dwTimeout: 0,
+            });
+        }
+    }
+}
+
 fn main() {
     use windows_sys::Win32::System::LibraryLoader::{
         LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories,
@@ -1228,6 +1249,9 @@ fn main() {
             );
         } else {
             ShowWindow(h, SW_SHOWNORMAL);
+            if std::env::args().nth(1).as_deref() == Some("--after-update") {
+                activate_after_update(h);
+            }
             // Automatic tracking never requests elevation.
             UpdateWindow(h);
             if APP.with_borrow(|a| a.as_ref().is_some_and(|a| a.m.net_pending)) {

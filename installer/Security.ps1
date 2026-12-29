@@ -94,3 +94,9 @@ function Assert-PulseReviewedSetup070($Version,$Digest){
   throw 'Installer does not match the reviewed 0.7.0 build'
  }
 }
+
+function Assert-PulseReviewedSetup071($Version,$Digest){
+ if($Version -cne '0.7.1' -or $Digest -cne '68847159AF51DDDEB2083A806B55592EE40B1559C89EF06AB9F9043D35DC74C0'){
+  throw 'Installer does not match the reviewed 0.7.1 build'
+ }
+}

@@ -28,6 +28,8 @@ try{
  $digest=(Get-FileHash -Algorithm SHA256 -InputStream $stream).Hash
  if($Version -ceq '0.7.0' -and (Get-AuthenticodeSignature -LiteralPath $file).Status -eq 'NotSigned'){
   Assert-PulseReviewedSetup070 $Version $digest
+ }elseif($Version -ceq '0.7.1' -and (Get-AuthenticodeSignature -LiteralPath $file).Status -eq 'NotSigned'){
+  Assert-PulseReviewedSetup071 $Version $digest
  }else{
   Assert-PulseSignature $file
  }

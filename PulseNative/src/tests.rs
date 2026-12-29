@@ -1,4 +1,29 @@
 use super::*;
+#[test]
+#[ignore = "Requires installer/Check-Foreground.ps1 on an interactive desktop"]
+fn update_foreground() {
+    let expected: u32 = std::env::var("PULSE_FOREGROUND_TEST_PID")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_ne!(expected, 0);
+    unsafe {
+        let window = GetForegroundWindow();
+        let mut actual = 0;
+        GetWindowThreadProcessId(window, &mut actual);
+        assert_eq!(
+            actual, expected,
+            "updated Pulse did not have foreground focus"
+        );
+        assert_ne!(IsWindowVisible(window), 0);
+        assert_eq!(IsIconic(window), 0);
+        assert_eq!(
+            GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST,
+            0
+        );
+    }
+}
+
 fn fixture() -> Model {
     let mut m = Model::default();
     for n in 0..60 {
