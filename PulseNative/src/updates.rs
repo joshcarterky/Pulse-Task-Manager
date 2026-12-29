@@ -157,14 +157,22 @@ fn fetch(path: &str, limit: usize) -> Checked<Vec<u8>> {
             null(),
             WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH,
         ))?;
-        let policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
-        if WinHttpSetOption(
-            request.0,
-            WINHTTP_OPTION_REDIRECT_POLICY,
-            std::ptr::from_ref(&policy).cast(),
-            4,
-        ) == 0
-            || WinHttpSendRequest(request.0, null(), 0, null(), 0, 0, 0) == 0
+        for (option, value) in [
+            (
+                WINHTTP_OPTION_REDIRECT_POLICY,
+                WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP,
+            ),
+            (
+                WINHTTP_OPTION_AUTOLOGON_POLICY,
+                WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH,
+            ),
+            (WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_DISABLE_COOKIES),
+        ] {
+            if WinHttpSetOption(request.0, option, std::ptr::from_ref(&value).cast(), 4) == 0 {
+                return Err(FAILED);
+            }
+        }
+        if WinHttpSendRequest(request.0, null(), 0, null(), 0, 0, 0) == 0
             || WinHttpReceiveResponse(request.0, null_mut()) == 0
         {
             return Err(FAILED);

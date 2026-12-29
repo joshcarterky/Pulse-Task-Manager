@@ -103,6 +103,7 @@ struct App {
     res: Resources,
     edit: HWND,
     edit_layout: Option<(R, u32)>,
+    manual_meter: bool,
     meter_rx: Option<mpsc::Receiver<Result<meter::Meter, u32>>>,
     resizing: Option<(usize, usize, i32, i32, dashboard::Layout)>,
     drag: Option<(usize, i32, i32)>,
@@ -193,7 +194,30 @@ fn update(hwnd: HWND, automatic: bool) {
         }
     });
 }
+fn blocked(hwnd: HWND, action: &Action, context: bool) -> bool {
+    if APP.with_borrow(|slot| slot.as_ref().is_some_and(|a| a.m.blocks(action, context))) {
+        system::warning(
+            hwnd,
+            "Monitor only is on. Turn it off in Settings to use management actions.",
+        );
+        return true;
+    }
+    false
+}
 fn run_action(hwnd: HWND, action: Action) {
+    if blocked(hwnd, &action, false) {
+        return;
+    }
+    if matches!(action, Action::MonitorOnly)
+        && APP.with_borrow(|s| s.as_ref().is_some_and(|a| a.m.monitor_only))
+        && !system::confirm(
+            hwnd,
+            "Enable process, service, user and startup changes and memory dumps in Pulse?",
+        )
+    {
+        return;
+    }
+
     unsafe {
         let mut message = None;
         match &action {
@@ -223,27 +247,14 @@ fn run_action(hwnd: HWND, action: Action) {
                     return;
                 }
                 let active = APP.with_borrow(|a| a.as_ref().unwrap().m.network.is_some());
-                let trace = if active {
-                    None
-                } else {
-                    match meter::Meter::start(hwnd) {
-                        Ok(t) => Some(t),
-                        Err(e) => {
-                            if e != ERROR_CANCELLED {
-                                system::warning(
-                                    hwnd,
-                                    &format!(
-                                        "Windows could not start speed tracking ({e}). Connection counts are still available."
-                                    ),
-                                )
-                            }
-                            return;
-                        }
-                    }
-                };
+                if !active {
+                    begin_meter(hwnd, true);
+                    invalidate(hwnd);
+                    return;
+                }
                 APP.with_borrow_mut(|s| {
                     let m = &mut s.as_mut().unwrap().m;
-                    m.network = trace;
+                    m.network = None;
                     m.net_ready = false;
                     m.speeds.clear();
                     if m.network.is_none() && m.sort == 5 {
@@ -260,7 +271,7 @@ fn run_action(hwnd: HWND, action: Action) {
             Action::SaveSession => {
                 if system::confirm(
                     hwnd,
-                    "Save app names and usage totals locally? Saving again updates this session. Files stay in the Pulse Native App history folder until you remove them.",
+                    "Save app names and usage totals encrypted for this Windows account? Saving again updates this session. Files stay in the Pulse Native App history folder until you remove them.",
                 ) {
                     let result = APP.with_borrow(|a| archive::save(&a.as_ref().unwrap().m));
                     match result {
@@ -427,6 +438,10 @@ fn run_action(hwnd: HWND, action: Action) {
                 }
                 Action::AutoUpdates => {
                     m.auto_updates = !m.auto_updates;
+                    m.save()
+                }
+                Action::MonitorOnly => {
+                    m.monitor_only = !m.monitor_only;
                     m.save()
                 }
                 Action::AutoNet => {
@@ -665,6 +680,7 @@ impl App {
                 res: Resources::default(),
                 edit,
                 edit_layout: None,
+                manual_meter: false,
                 meter_rx: None,
                 resizing: None,
                 drag: None,
@@ -746,6 +762,11 @@ impl App {
             let (x, y) = ((pt.x as f64 / scale) as i32, (pt.y as f64 / scale) as i32);
             match msg {
                 WM_TIMER => {
+                    if self.m.paused
+                        && let Some(meter) = self.m.network.as_mut()
+                    {
+                        let _ = meter.drain();
+                    }
                     if !self.busy && !self.m.paused {
                         self.busy = self
                             .tx
@@ -777,6 +798,17 @@ impl App {
                         }
                         Err(e) if self.verify_network => {
                             SetWindowTextW(h, wide(&format!("Pulse · Network error {e}")).as_ptr());
+                        }
+                        Err(e) if self.manual_meter && e != ERROR_CANCELLED => {
+                            let hwnd = h as usize;
+                            std::thread::spawn(move || {
+                                system::warning(
+                                    hwnd as HWND,
+                                    &format!(
+                                        "Windows could not start speed tracking ({e}). Connection counts are still available."
+                                    ),
+                                )
+                            });
                         }
                         Err(_) => {}
                     }
@@ -823,7 +855,14 @@ impl App {
                                     .iter()
                                     .any(|(_, a)| matches!(a, Action::Sort(5)))
                             {
-                                SetWindowTextW(h, w!("Pulse · Network verified"));
+                                SetWindowTextW(
+                                    h,
+                                    if matches!(self.m.network, Some(meter::Meter::Service(_))) {
+                                        w!("Pulse · Network service verified")
+                                    } else {
+                                        w!("Pulse · Network verified")
+                                    },
+                                );
                                 self.verify_network = false;
                             }
                         } else {
@@ -1086,6 +1125,9 @@ unsafe extern "system" fn wnd(h: HWND, msg: u32, wp: usize, lp: isize) -> isize 
         });
         if let Some(act) = action {
             if msg == WM_RBUTTONUP {
+                if blocked(h, &act, true) {
+                    return 0;
+                }
                 match act {
                     Action::Sort(_) | Action::Resize(..)
                         if APP.with_borrow(|s| s.as_ref().is_some_and(|a| a.m.page <= 1)) =>
@@ -1106,6 +1148,13 @@ unsafe extern "system" fn wnd(h: HWND, msg: u32, wp: usize, lp: isize) -> isize 
     }
 }
 fn main() {
+    use windows_sys::Win32::System::LibraryLoader::{
+        LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories,
+    };
+    if unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) } == 0 {
+        std::process::exit(1)
+    }
+
     if std::env::args().nth(1).as_deref() == Some("--verify-release") {
         std::process::exit(if updates::verify_published().is_ok() {
             0
@@ -1179,22 +1228,10 @@ fn main() {
             );
         } else {
             ShowWindow(h, SW_SHOWNORMAL);
-            // Paint before any permission request. Keep the UI and sampler responsive during UAC.
+            // Automatic tracking never requests elevation.
             UpdateWindow(h);
             if APP.with_borrow(|a| a.as_ref().is_some_and(|a| a.m.net_pending)) {
-                let (tx, rx) = mpsc::channel();
-                APP.with_borrow_mut(|a| a.as_mut().unwrap().meter_rx = Some(rx));
-                let hwnd = h as usize;
-                std::thread::spawn(move || {
-                    let com = windows_sys::Win32::System::Com::CoInitializeEx(null(), 2);
-                    let result = meter::Meter::start(hwnd as HWND);
-                    if com >= 0 {
-                        windows_sys::Win32::System::Com::CoUninitialize();
-                    }
-                    if tx.send(result).is_ok() {
-                        PostMessageW(hwnd as HWND, METER_READY, 0, 0);
-                    }
-                });
+                begin_meter(h, false);
             }
             if !std::env::args().any(|a| {
                 matches!(
@@ -1226,5 +1263,32 @@ fn main() {
             windows_sys::Win32::System::Com::CoUninitialize()
         }
         std::process::exit(msg.wParam as i32)
+    }
+}
+
+unsafe fn begin_meter(h: HWND, manual: bool) {
+    unsafe {
+        let (tx, rx) = mpsc::channel();
+        APP.with_borrow_mut(|a| {
+            let app = a.as_mut().unwrap();
+            app.meter_rx = Some(rx);
+            app.manual_meter = manual;
+            app.m.net_pending = true;
+        });
+        let hwnd = h as usize;
+        std::thread::spawn(move || {
+            let com = windows_sys::Win32::System::Com::CoInitializeEx(null(), 2);
+            let result = if manual {
+                meter::Meter::start(hwnd as HWND)
+            } else {
+                meter::Meter::automatic()
+            };
+            if com >= 0 {
+                windows_sys::Win32::System::Com::CoUninitialize();
+            }
+            if tx.send(result).is_ok() {
+                PostMessageW(hwnd as HWND, METER_READY, 0, 0);
+            }
+        });
     }
 }

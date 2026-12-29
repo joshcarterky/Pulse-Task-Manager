@@ -1,4 +1,4 @@
-﻿#define Version "0.6.0"
+#define Version "0.7.0"
 [Setup]
 AppId={{891E3B76-2A7E-4EA3-B4E4-1CE52541CEEF}
 AppName=Pulse Task Manager
@@ -29,6 +29,8 @@ SetupLogging=no
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "Pulse-LICENSE.txt"; Flags: ignoreversion
+Source: "..\release\pulse_meter.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\release\Pulse.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\PulseNative\README.md"; DestDir: "{app}"; DestName: "Pulse-Guide.md"; Flags: ignoreversion
 Source: "..\PulseNative\roxmltree-LICENSE-MIT.txt"; DestDir: "{app}"; Flags: ignoreversion
@@ -39,7 +41,7 @@ Name: "{userdesktop}\Pulse Task Manager"; Filename: "{app}\Pulse.exe"; Tasks: de
 
 [Run]
 Filename: "{app}\Pulse.exe"; Flags: nowait; Check: IsUpdate
-Filename: "{app}\Pulse.exe"; Description: "Launch Pulse Task Manager (Windows may ask to enable network speeds)"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Pulse.exe"; Description: "Launch Pulse Task Manager"; Flags: nowait postinstall skipifsilent
 
 [Code]
 function IsUpdate: Boolean;

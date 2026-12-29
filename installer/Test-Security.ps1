@@ -1,0 +1,31 @@
+#requires -Version 7.4
+$ErrorActionPreference='Stop'
+. "$PSScriptRoot/Security.ps1"
+function Assert-Blocked([scriptblock]$Action){
+ try{& $Action}catch{return}
+ throw "Security gate accepted invalid input $Action"
+}
+$q=@(@{package=@{name='fixture'};version='1'})
+Assert-PulseAdvisories @{results=@(@{})} $q
+Assert-Blocked {Assert-PulseAdvisories @{results=@()} $q}
+Assert-Blocked {Assert-PulseAdvisories @{results=@(@{vulns=@(@{id='fixture'})})} $q}
+Assert-Blocked {Assert-PulseAdvisories @{results=@(@{next_page_token='more'})} $q}
+Assert-Blocked {Assert-PulseAdvisories @{results=@(@{error='failed'})} $q}
+Assert-Blocked {Assert-PulseAdvisories @{results=@($null)} $q}
+$pr=@{merged_at='2026-01-02';merge_commit_sha='abc';head=@{sha='123'};base=@{ref='main'};user=@{login='author'}}
+$approval=@{user=@{login='reviewer';type='User'};state='APPROVED';commit_id='123';author_association='COLLABORATOR';submitted_at='2026-01-01'}
+Assert-PulseReview $pr @($approval) 'abc'
+Assert-Blocked {Assert-PulseReview $pr @() 'abc'}
+Assert-Blocked {Assert-PulseReview $pr @($approval) 'wrong'}
+Assert-Blocked {Assert-PulseReview $pr @($approval,@{user=$approval.user;state='DISMISSED'}) 'abc'}
+Assert-Blocked {Assert-PulseReview $pr @($approval,@{user=@{login='second'};state='CHANGES_REQUESTED'}) 'abc'}
+$approval.commit_id='old'
+Assert-Blocked {Assert-PulseReview $pr @($approval) 'abc'}
+$approval.commit_id='123'
+$approval.user.login='author'
+Assert-Blocked {Assert-PulseReview $pr @($approval) 'abc'}
+$reviewed='280745A28E1B3FCA4FF908001816FAB9E45BD76FD1EF883F580199DAE0662F81'
+Assert-PulseReviewedSetup070 '0.7.0' $reviewed
+Assert-Blocked {Assert-PulseReviewedSetup070 '0.7.1' $reviewed}
+Assert-Blocked {Assert-PulseReviewedSetup070 '0.7.0' ('0'*64)}
+Write-Host 'Release security gate fixtures passed'

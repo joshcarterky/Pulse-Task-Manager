@@ -237,12 +237,46 @@ pub fn warning(h: HWND, s: &str) {
         MessageBoxW(h, wide(s).as_ptr(), w!("Pulse"), MB_OK | MB_ICONINFORMATION);
     }
 }
+fn trusted_tool(file: &str) -> Option<String> {
+    use windows_sys::Win32::System::SystemInformation::{
+        GetSystemDirectoryW, GetWindowsDirectoryW,
+    };
+    let mut path = [0u16; 512];
+    let count = match file {
+        "ms-settings:datausage" | "ms-settings:startupapps" => return Some(file.to_owned()),
+        "Taskmgr.exe" | "services.msc" => unsafe {
+            GetSystemDirectoryW(path.as_mut_ptr(), path.len() as u32)
+        },
+        "explorer.exe" => unsafe { GetWindowsDirectoryW(path.as_mut_ptr(), path.len() as u32) },
+        _ => return None,
+    } as usize;
+    if count == 0 || count >= path.len() {
+        return None;
+    }
+    Some(format!(
+        r"{}\{}",
+        String::from_utf16(&path[..count]).ok()?,
+        file
+    ))
+}
+#[test]
+fn tool_paths() {
+    for tool in ["Taskmgr.exe", "services.msc", "explorer.exe"] {
+        assert!(std::path::Path::new(&trusted_tool(tool).unwrap()).is_absolute());
+    }
+    assert!(trusted_tool("other.exe").is_none());
+    assert!(trusted_tool("ms-settings:unknown").is_none());
+}
 pub fn open(h: HWND, file: &str, params: &str) {
+    let Some(file) = trusted_tool(file) else {
+        warning(h, "Windows tool unavailable.");
+        return;
+    };
     unsafe {
         if ShellExecuteW(
             h,
             null(),
-            wide(file).as_ptr(),
+            wide(&file).as_ptr(),
             wide(params).as_ptr(),
             null(),
             SW_SHOWNORMAL,

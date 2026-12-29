@@ -63,16 +63,7 @@ pub fn helper(parent: u32) -> Result<(), u32> {
     let mut buf = Vec::with_capacity(4096);
     loop {
         std::thread::sleep(Duration::from_millis(500));
-        buf.clear();
-        for (pid, (rx, tx)) in trace.drain() {
-            buf.extend(pid.to_le_bytes());
-            buf.extend(rx.to_le_bytes());
-            buf.extend(tx.to_le_bytes());
-        }
-        // A heartbeat detects a closed window even on a completely idle network.
-        if buf.is_empty() {
-            buf.resize(20, 0)
-        }
+        network::packet(trace.drain(), &mut buf);
         if out.write_all(&buf).is_err() {
             return Ok(());
         }
@@ -81,19 +72,30 @@ pub fn helper(parent: u32) -> Result<(), u32> {
 pub enum Meter {
     Local(Trace),
     Remote(File),
+    Service(File),
 }
 impl Meter {
     pub fn start(h: HWND) -> Result<Self, u32> {
+        Self::automatic().or_else(|e| match e {
+            ERROR_ACCESS_DENIED | ERROR_PRIVILEGE_NOT_HELD => launch(h).map(Self::Remote),
+            _ => Err(e),
+        })
+    }
+    pub fn automatic() -> Result<Self, u32> {
+        let remote = service().map(Self::Service);
+        if remote.is_ok() || std::env::args().any(|x| x == "--require-service") {
+            return remote;
+        }
         match Trace::start() {
             Ok(t) => Ok(Self::Local(t)),
-            Err(ERROR_ACCESS_DENIED | ERROR_PRIVILEGE_NOT_HELD) => launch(h).map(Self::Remote),
+
             Err(e) => Err(e),
         }
     }
     pub fn drain(&mut self) -> Result<Bytes, u32> {
         match self {
             Self::Local(t) => Ok(t.drain()),
-            Self::Remote(pipe) => {
+            Self::Service(pipe) | Self::Remote(pipe) => {
                 let n = available(pipe)? as usize;
                 let mut buf = vec![0; n.min(65520) / 20 * 20];
                 pipe.read_exact(&mut buf).map_err(|_| ERROR_BROKEN_PIPE)?;
@@ -209,6 +211,7 @@ pub fn loopback_check() -> std::io::Result<()> {
     let sock = std::net::UdpSocket::bind("127.0.0.1:0")?;
     sock.set_read_timeout(Some(Duration::from_secs(1)))?;
     let mut packet = [0; 1200];
+
     for _ in 0..100 {
         sock.send_to(&packet, sock.local_addr()?)?;
         sock.recv_from(&mut packet)?;
@@ -290,4 +293,86 @@ fn local_pipe_lifecycle() {
     assert!(!model.net_ready);
     assert!(model.network.is_none());
     assert_eq!(model.sort, 1);
+}
+
+fn service() -> Result<File, u32> {
+    use windows_sys::Win32::System::Services::*;
+    unsafe {
+        let scm = OpenSCManagerW(null(), null(), SC_MANAGER_CONNECT);
+        if scm.is_null() {
+            return Err(problem());
+        }
+        let svc = OpenServiceW(
+            scm,
+            wide("PulseNetwork").as_ptr(),
+            SERVICE_START | SERVICE_QUERY_STATUS,
+        );
+        let err = problem();
+        CloseServiceHandle(scm);
+        if svc.is_null() {
+            return Err(err);
+        }
+        let result = (|| {
+            if StartServiceW(svc, 0, null()) == 0 && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING
+            {
+                return Err(problem());
+            }
+            let mut retried = false;
+            for _ in 0..100 {
+                let mut status: SERVICE_STATUS_PROCESS = zeroed();
+                let mut n = 0;
+                if QueryServiceStatusEx(
+                    svc,
+                    SC_STATUS_PROCESS_INFO,
+                    (&mut status as *mut SERVICE_STATUS_PROCESS).cast(),
+                    size_of::<SERVICE_STATUS_PROCESS>() as u32,
+                    &mut n,
+                ) == 0
+                {
+                    return Err(problem());
+                }
+                if status.dwCurrentState == SERVICE_STOPPED {
+                    if retried || StartServiceW(svc, 0, null()) == 0 {
+                        return Err(ERROR_SERVICE_NOT_ACTIVE);
+                    }
+                    retried = true;
+                    continue;
+                }
+                if status.dwCurrentState == SERVICE_RUNNING
+                    && status.dwProcessId != 0
+                    && let Ok(f) = OpenOptions::new()
+                        .read(true)
+                        .security_qos_flags(SECURITY_ANONYMOUS)
+                        .open(network::CHANNEL)
+                {
+                    let mut pid = 0;
+                    if GetNamedPipeServerProcessId(f.as_raw_handle(), &mut pid) == 0
+                        || pid != status.dwProcessId
+                    {
+                        return Err(ERROR_ACCESS_DENIED);
+                    }
+                    for _ in 0..60 {
+                        if available(&f)? >= 20 {
+                            return Ok(f);
+                        }
+                        std::thread::sleep(Duration::from_millis(50))
+                    }
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50))
+            }
+            Err(ERROR_TIMEOUT)
+        })();
+        CloseServiceHandle(svc);
+        result
+    }
+}
+#[test]
+fn counts_only() {
+    let mut b = vec![255; 128];
+    network::packet([(42, (50, 70))].into(), &mut b);
+    assert_eq!(b.len(), 20);
+    assert_eq!(decode(&b)[&42], (50, 70));
+    network::packet(Bytes::new(), &mut b);
+    assert_eq!(b, [0; 20]);
 }

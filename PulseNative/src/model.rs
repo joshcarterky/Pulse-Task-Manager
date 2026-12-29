@@ -113,6 +113,7 @@ pub enum Action {
     AutoNet,
     Update,
     AutoUpdates,
+    MonitorOnly,
     Reset,
     Open(&'static str),
     Service(String, bool, Option<u32>),
@@ -148,6 +149,7 @@ pub struct Usage {
     pub last: String,
 }
 pub struct Model {
+    pub monitor_only: bool,
     pub auto_updates: bool,
     pub update: updates::Status,
     pub boot: Option<HashMap<String, (u64, u64)>>,
@@ -199,6 +201,7 @@ impl Default for Model {
     fn default() -> Self {
         Self {
             boot: None,
+            monitor_only: false,
             auto_updates: true,
             update: Default::default(),
             launch_cost: Default::default(),
@@ -256,6 +259,18 @@ impl Default for Model {
     }
 }
 impl Model {
+    pub fn blocks(&self, action: &Action, context: bool) -> bool {
+        self.monitor_only
+            && (matches!(
+                action,
+                Action::Close(..)
+                    | Action::Startup(_)
+                    | Action::Service(..)
+                    | Action::NewTask
+                    | Action::BootLog
+            ) || context && matches!(action, Action::Session(_) | Action::Select(_)))
+    }
+
     pub fn navigate(&mut self, n: usize) {
         if n > 1 || self.page > 1 {
             self.query.clear()
@@ -458,12 +473,13 @@ impl Model {
             let _ = std::fs::write(
                 path,
                 format!(
-                    "{} {} {} {} {}",
+                    "{} {} {} {} {} {}",
                     self.rate,
                     self.top as usize,
                     self.default_page,
                     self.auto_net as usize,
-                    self.auto_updates as usize
+                    self.auto_updates as usize,
+                    self.monitor_only as usize
                 ),
             );
         }
@@ -473,12 +489,14 @@ impl Model {
         if let Some(data) = settings_path().and_then(|p| std::fs::read_to_string(p).ok()) {
             let settings: Vec<_> = data
                 .split_whitespace()
-                .filter_map(|s| s.parse::<usize>().ok())
+                .take(6)
+                .map(|s| s.parse::<usize>().unwrap_or(0))
                 .collect();
             if let [rate, top, page, ..] = settings[..]
                 && rate < RATES.len()
                 && page < TITLES.len()
             {
+                self.monitor_only = settings.get(5).copied().unwrap_or_default() != 0;
                 self.auto_updates = settings.get(4).copied().unwrap_or(1) != 0;
                 self.auto_net = settings.get(3).copied().unwrap_or(1) != 0;
                 self.rate = rate;

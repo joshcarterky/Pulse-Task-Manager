@@ -432,6 +432,11 @@ fn archive_disk_fixture() {
     let mut m = fixture();
     archive::save(&m).unwrap();
     archive::save(&m).unwrap();
+    let folder = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+        .join("Desktop Foundry/Pulse Native/App history");
+    let newfile = folder.join(format!("session-{}.dpapi", m.session_id));
+    assert!(!std::fs::read(&newfile).unwrap().starts_with(b"Pulse v1"));
+    assert!(!newfile.with_extension("tsv").exists());
     let saved = archive::load().unwrap();
     assert_eq!(saved.len(), m.totals.len());
     assert_eq!(saved["chrome"].cpu, m.totals["chrome"].cpu);
@@ -441,6 +446,12 @@ fn archive_disk_fixture() {
         archive::load().unwrap()["chrome"].cpu,
         2. * m.totals["chrome"].cpu
     );
+    std::fs::write(
+        folder.join("session-394.tsv"),
+        b"Pulse v1\nLegacy\t1\t2\t3\t4\t12:00\n",
+    )
+    .unwrap();
+    assert_eq!(archive::load().unwrap()["legacy"].bytes, Some(4));
 }
 #[test]
 fn archive_on_disk() {
@@ -535,11 +546,13 @@ fn preference_fixture() {
     m.layout.grouped = false;
     m.layout.heat = false;
     m.layout.save();
+    m.monitor_only = true;
     m.auto_net = false;
     m.save();
     let mut next = Model::default();
     next.load();
     assert_eq!(next.layout, m.layout);
+    assert!(next.monitor_only);
     assert!(!next.auto_net);
     assert_eq!(next.rate, 3);
 }
@@ -608,4 +621,26 @@ fn rolling_cpu_leaders() {
     assert_eq!((h[0].top[0].cpu, h[1].top[0].cpu), (70., 71.));
     assert!(std::rc::Rc::ptr_eq(&h[0].top[0].app, &h[1].top[0].app));
     assert!(!std::rc::Rc::ptr_eq(&h[1].top[0].app, &h[2].top[0].app));
+}
+
+#[test]
+fn monitor_only_limits_actions() {
+    let m = Model {
+        monitor_only: true,
+        ..Default::default()
+    };
+    for action in [
+        Action::Close(Row::default(), true),
+        Action::NewTask,
+        Action::Startup(vec![]),
+        Action::Service("test".into(), true, None),
+        Action::BootLog,
+    ] {
+        assert!(m.blocks(&action, false) && m.blocks(&action, true));
+    }
+    for action in [Action::Select((10, 1)), Action::Session(2)] {
+        assert!(!m.blocks(&action, false) && m.blocks(&action, true));
+    }
+    assert!(!m.blocks(&Action::Update, false));
+    assert!(!m.blocks(&Action::Page(1), false));
 }

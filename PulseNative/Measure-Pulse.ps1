@@ -1,11 +1,15 @@
 #requires -Version 7.4
-param([Parameter(Mandatory)][string]$Candidate,[ValidateRange(10,3600)][int]$Seconds=60,[ValidateRange(1,10)][int]$Runs=2)
+param([Parameter(Mandatory)][string]$Candidate,[switch]$RequireService,[ValidateRange(10,3600)][int]$Seconds=60,[ValidateRange(1,10)][int]$Runs=2)
 $ErrorActionPreference='Stop'
 $exe=(Resolve-Path $Candidate).Path
 $name=[IO.Path]::GetFileNameWithoutExtension($exe)
 $dir=Join-Path $PSScriptRoot ("work/compare-"+[Guid]::NewGuid())
 $cfg=New-Item -ItemType Directory -Force "$dir/Desktop Foundry/Pulse Native"
 Set-Content "$cfg/settings.txt" '1 0 0 1 0'
+function Assert-PulseTrace([int]$OwnerId){
+ $details=& "$env:SystemRoot/System32/logman.exe" query "PulseNative-usage-$OwnerId" -ets
+ if($LASTEXITCODE -ne 0 -or !($details -match 'Microsoft-Windows-Kernel-Network')){throw 'Missing Pulse network provider.'}
+}
 "Benchmark directory $dir"
 $windows=Get-Process Taskmgr -ErrorAction SilentlyContinue|Select-Object -First 1
 $timer=[Diagnostics.Stopwatch]::StartNew()
@@ -21,7 +25,8 @@ if(!$windows){
 $windows|Format-Table Id,MainWindowTitle,CPU,WS
 $before=@(Get-Process -Name $name -ErrorAction SilentlyContinue|ForEach-Object Id)
 $timer.Restart()
-$app=Start-Process $exe -PassThru -WindowStyle Normal -ArgumentList '--check-network' -Environment @{LOCALAPPDATA=$dir}
+$flags=if($RequireService){'--check-network --require-service'}else{'--check-network'}
+$app=Start-Process $exe -PassThru -WindowStyle Normal -ArgumentList $flags -Environment @{LOCALAPPDATA=$dir}
 try{
  $seen=$false
  do{
@@ -36,24 +41,45 @@ try{
  }until($app.MainWindowTitle -like '*verified*')
  if(!$seen -or $launchMs -gt 500){throw 'Pulse failed the 500 ms first-window limit.'}
  $meter=@(Get-Process -Name $name|Where-Object {$_.Id -notin $before -and $_.Id -ne $app.Id -and $_.MainWindowHandle -eq [intptr]::Zero})
- if($meter.Count -ne 1){throw 'Expected one separate helper'}
- "Verified traffic. Measuring UI $($app.Id) plus helper $($meter[0].Id) against Windows $($windows.Id)"
+ if($meter.Count -gt 1){throw 'Ambiguous network helper count.'}
+ $svc=Get-CimInstance Win32_Service -Filter "Name='PulseNetwork'"
+ if($svc -and $svc.ProcessId -and $app.MainWindowTitle -like '*service verified*'){
+  $meter=@(Get-Process -Id $svc.ProcessId)
+  $config=Get-ItemProperty HKLM:/SYSTEM/CurrentControlSet/Services/PulseNetwork
+  $expectedImage='"'+$env:ProgramFiles+'\Pulse Network\pulse_meter.exe" '+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  if($config.ImagePath -ne $expectedImage -or $config.Start -ne 3 -or $config.ObjectName -ne 'NT AUTHORITY\LocalService' -or ($config.RequiredPrivileges -join ',') -ne 'SeChangeNotifyPrivilege' -or $meter[0].ProcessName -ne 'pulse_meter'){throw 'Unexpected service configuration'}
+  if($RequireService -and (Get-FileHash "$env:ProgramFiles/Pulse Network/pulse_meter.exe").Hash -ne (Get-FileHash (Join-Path (Split-Path $exe) 'pulse_meter.exe')).Hash){throw 'Service differs from candidate'}
+ }elseif($RequireService){throw 'Service not used'}
+ $targets=@($app)+$meter
+ if($meter.Count -eq 0){
+  Assert-PulseTrace $app.Id
+  "Verified in-process traffic. Measuring Pulse $($app.Id) against Windows $($windows.Id)"
+ }else{
+  "Verified traffic. Measuring UI $($app.Id) plus helper $($meter[0].Id) against Windows $($windows.Id)"
+ }
  Start-Sleep -Seconds 10
  $clock=[Diagnostics.Stopwatch]::StartNew()
  $data=[Collections.Generic.List[object]]::new()
  $passes=$true
  for($i=0;$i -le $Seconds*$Runs;$i++){
   $t=$clock.Elapsed.TotalSeconds
-  foreach($p in @($app,$meter[0],$windows)){
+  foreach($p in ($targets+@($windows))){
    $p.Refresh()
-   if($p.HasExited -or $null -eq $p.CPU -or $p.WorkingSet64 -le 0 -or $p.PrivateMemorySize64 -le 0){throw "Missing process $($p.Id)"}
-   $data.Add([pscustomobject]@{Sample=$i;Seconds=$t;Name=$p.ProcessName;Id=$p.Id;Cpu=$p.CPU;Ram=$p.WorkingSet64/1MB;Private=$p.PrivateMemorySize64/1MB})
+   $cpuTime=$p.CPU
+   if($null -eq $cpuTime -and $p.Id -eq $svc.ProcessId){
+    $raw=Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$($p.Id)"
+    if($null -ne $raw.PercentProcessorTime){$cpuTime=$raw.PercentProcessorTime/1e7}
+   }
+   if($p.HasExited -or $null -eq $cpuTime -or $p.WorkingSet64 -le 0 -or $p.PrivateMemorySize64 -le 0){throw "Missing process $($p.Id)"}
+   $data.Add([pscustomobject]@{Sample=$i;Seconds=$t;Name=$(if($p.Id -eq $windows.Id){"Taskmgr"}else{$name});Id=$p.Id;Cpu=$cpuTime;Ram=$p.WorkingSet64/1MB;Private=$p.PrivateMemorySize64/1MB})
   }
   if($i%$Seconds -eq 0 -and $i -gt 0){
+   if(!$meter.Count){Assert-PulseTrace $app.Id}
+   if($RequireService -and (Get-CimInstance Win32_Service -Filter "Name='PulseNetwork'").ProcessId -ne $meter[0].Id){throw 'Service stopped during sampling'}
    $data|Export-Csv "$dir/samples.csv" -NoTypeInformation
    foreach($key in @($name,'Taskmgr')){
     $rows=@($data|Where-Object {$_.Name -eq $key -and ($_.Sample -ge ($i-$Seconds)) -and ($_.Sample -le $i)})
-    $n=if($key -eq $name){2}else{1}
+    $n=if($key -eq $name){$targets.Count}else{1}
     $delta=($rows[-$n..-1].Cpu|Measure-Object -Sum).Sum-($rows[0..($n-1)].Cpu|Measure-Object -Sum).Sum
     if($rows.Count -ne ($Seconds+1)*$n -or $delta -le 0){throw "Missing samples or inactive monitor: $key"}
     $cpu=100*$delta/($rows[-1].Seconds-$rows[0].Seconds)/[Environment]::ProcessorCount
@@ -73,8 +99,10 @@ try{
   if(!$app.WaitForExit(5000)){throw 'Benchmark window did not exit.'}
  }
 }
-Start-Sleep 2
-if(Get-Process -Id $meter[0].Id -ErrorAction SilentlyContinue){throw 'Helper still active'}
-'Helper exited'
+if($meter.Count){
+ Start-Sleep 2
+ if(Get-Process -Id $meter[0].Id -ErrorAction SilentlyContinue){throw 'Helper still active'}
+ 'Helper exited'
+}
 if(!$passes){throw 'Pulse did not use less CPU, working set and private commit in every interval. Check samples.csv.'}
 'Pulse used less CPU, working set and private commit in every interval.'

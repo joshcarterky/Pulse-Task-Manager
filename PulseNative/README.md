@@ -12,6 +12,14 @@ Use Columns to hide metrics, reset widths or switch grouping and shading off. Dr
 
 Choose Compact on Overview or press Ctrl+M. Escape or Full view restores the previous size. History and Performance compare sample averages across the two halves of the displayed time span and identify the peak. Performance → GPU shows current temperature and fan target percentage for NVIDIA device 0 when the installed driver supports them.
 
+## Security and privacy
+
+Settings → Monitor only blocks Pulse management commands, including ending processes, changing startup entries or services, signing out users, starting new tasks and writing diagnostic dumps. Turn it off with confirmation to use those commands. This is a guard against accidental changes in Pulse. It does not restrict other programs or protect against someone who controls your account.
+
+New app history saves use Windows Data Protection for the current account. Other software running as that user may still read the data. Existing TSV history is readable and remains unencrypted. Diagnostic dumps are separate, may contain secrets and should never be posted publicly.
+
+Update requests disable cookies and automatic Windows authentication. The updater keeps verifying the signed manifest and installer hash. Use the built-in updater for upgrades.
+
 ## Signed updates
 
 Open Settings → Check for updates, or leave Check automatically enabled to check GitHub at startup and once every 24 hours while Pulse runs. These checks request a small release manifest over HTTPS. The updater sends no application statistics. GitHub receives ordinary connection metadata. Disable Auto-check in Settings to check only on demand.
@@ -22,7 +30,9 @@ An Update ready button appears when a newer stable release is available. Save an
 
 Overview and Apps show a sortable Network column with download and upload combined in megabits per second for each process. Click Network above the numbers to put the busiest processes first. The sidebar Network view separates receive and send rates, established TCP connections, loopback TCP and bound UDP ports. A connection can be idle.
 
-Speed tracking starts automatically. If Windows requests administrator permission, approve the Pulse counter helper. The main window retains its existing privileges. The helper sends only PIDs and byte counts through a local pipe and exits when tracking stops or the window closes. No service or scheduled task is installed. If permission is declined, a dash means no measurement is available. Choose Enable rates on Overview to retry. A measured idle process shows 0 Mbps.
+Speed tracking starts automatically without a Windows prompt. Pulse first tries the on-demand PulseNetwork service, then direct monitoring with existing permissions. If neither is available, connection counts remain visible. Only a manual request to enable rates can launch a helper that asks for administrator approval. A dash means unavailable and 0 Mbps means measured idle.
+
+The optional service runs as LocalService and stops after the reader disconnects. A single local reader under the configured account receives PID and byte counts. Other programs under that account could also read those totals. Pulse does not persist raw events. Installing the service leaves existing Windows tracing permissions in place. A separate administrator must maintain the protected copy under Program Files. See installer/README.md.
 
 Settings → Show app speeds at launch controls future launches. Network → Stop network counts ends this session's tracking. The --no-network flag skips automatic tracking for one launch. The previous three-field settings file remains readable. When you change a preference, a fourth field stores the startup toggle.
 
@@ -58,7 +68,7 @@ For the current build, use PowerShell 7.4 or newer from a standard Windows deskt
 
     ./Measure-Pulse.ps1 -Candidate ./target/release/pulse_native.exe
 
-The test uses isolated one-second Overview settings and verifies loopback traffic before sampling. After a ten-second warm-up it logs two consecutive 60-second intervals to work/compare-*/samples.csv. Each interval must use less total CPU, average working set and private commit than Task Manager. The comparison includes the separate network helper. Shared memory may be counted twice. Set the candidate path to the exact binary being checked. This is a local workload check, not a general speed guarantee. Measure-Launch.ps1 -Exe takes an absolute binary path and isolates launch timing without the network prompt.
+The test uses isolated one-second Overview settings and verifies loopback traffic before sampling. After a ten-second warm-up it logs two consecutive 60-second intervals to work/compare-*/samples.csv. Each interval must use less total CPU, average working set and private commit than Task Manager. When Windows allows direct monitoring, the test verifies the in-process network provider. With -RequireService the comparison requires the matching service, includes its resources and checks that it exits. Shared memory may be counted twice. Set the candidate path to the exact binary being checked. This is a local workload check, not a general speed guarantee. Measure-Launch.ps1 -Exe takes an absolute binary path and isolates launch timing without the network prompt.
 
 For the older comparison, run Compare.ps1 in PowerShell 7.4 or later with Python available. It expects ../release/rollback-v03/Pulse.exe and ../release/Pulse.exe, Windows Task Manager and a normal desktop session that requires the helper. The --check-network flag generates 100 UDP packets of 1,200 bytes to loopback during warm-up. Pulse verifies the sortable column, positive send and receive rates for its own process, and at least 240,000 bytes in App history. The script uses temporary settings so both Pulse windows use the same default update rate. It checks helper exit and measures CPU and working set including the helper. Working set totals can count shared pages twice. CPU is divided by all logical processors. Results reflect this workload and Windows settings.
 

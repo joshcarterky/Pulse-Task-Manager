@@ -14,7 +14,7 @@ Read the [code signing policy](CODE_SIGNING.md) before installing. The current i
 
 Download the setup executable from Releases. The installer runs for your Windows account and offers a desktop shortcut. Windows Task Manager stays available.
 
-Windows may ask you to approve a separate counter helper when Pulse starts. It measures bytes per process and exits with Pulse. Declining the prompt leaves the other monitoring features available. To stop the startup prompt, disable **Show app speeds at launch** in Settings.
+Pulse starts without an administrator prompt. Live app speeds use the optional [on-demand service](installer/README.md#optional-network-service) or existing Windows permissions. Without either, Pulse still shows total traffic and connections. Manually enabling app speeds can request administrator approval. Installing or updating the protected service is a separate administrator action.
 
 ## Updates
 

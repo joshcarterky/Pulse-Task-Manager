@@ -21,14 +21,23 @@ if($Initialize){
  try{[IO.File]::WriteAllBytes($public,$key.Export($format))}finally{$key.Dispose()}
  return
 }
+. "$PSScriptRoot/Security.ps1"
+$file=Join-Path $Directory "Pulse-Task-Manager-$Version-Setup.exe"
+$stream=[IO.File]::OpenRead($file)
+try{
+ $digest=(Get-FileHash -Algorithm SHA256 -InputStream $stream).Hash
+ if($Version -ceq '0.7.0' -and (Get-AuthenticodeSignature -LiteralPath $file).Status -eq 'NotSigned'){
+  Assert-PulseReviewedSetup070 $Version $digest
+ }else{
+  Assert-PulseSignature $file
+ }
 $key=[System.Security.Cryptography.CngKey]::Open($name,$provider)
 try{
  if([Convert]::ToHexString($key.Export($format)) -cne [Convert]::ToHexString([IO.File]::ReadAllBytes($public))){throw 'Wrong signing key'}
  $signer=[System.Security.Cryptography.ECDsaCng]::new($key)
- $file=Join-Path $Directory "Pulse-Task-Manager-$Version-Setup.exe"
- $digest=(Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
  $message=[Text.Encoding]::ASCII.GetBytes("Pulse-Task-Manager-v1"+[char]10+$Version+[char]10+$digest+[char]10)
  $sig=$signer.SignData($message,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.DSASignatureFormat]::IeeeP1363FixedFieldConcatenation)
  if(!$signer.VerifyData($message,$sig,[Security.Cryptography.HashAlgorithmName]::SHA256)){throw 'Verification failed'}
  [IO.File]::WriteAllBytes((Join-Path $Directory 'pulse-update.bin'),[byte[]]($message+$sig))
 }finally{if($signer){$signer.Dispose()};$key.Dispose()}
+}finally{$stream.Dispose()}

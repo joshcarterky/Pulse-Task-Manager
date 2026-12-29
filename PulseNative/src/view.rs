@@ -200,6 +200,9 @@ impl Ui {
             BTN,
             Action::Pause,
         );
+        if m.monitor_only && h >= 770 {
+            c.text(R(22, h - 128, 144, 30), "Monitor only", 13, CYAN, 1);
+        }
         if matches!(m.update, updates::Status::Available(_)) {
             self.btn(
                 c,
@@ -758,7 +761,7 @@ impl Ui {
                     DT_WORDBREAK | DT_EDITCONTROL,
                 );
                 c.restore(clip);
-                for (i, enabled) in [!e.path.is_empty(), system::can_close(&e)]
+                for (i, enabled) in [!e.path.is_empty(), !m.monitor_only && system::can_close(&e)]
                     .into_iter()
                     .enumerate()
                 {
@@ -766,7 +769,11 @@ impl Ui {
                     let name = if i == 0 {
                         "Show in folder"
                     } else {
-                        "Force close…"
+                        if m.monitor_only {
+                            "Monitor only"
+                        } else {
+                            "Force close…"
+                        }
                     };
                     if enabled {
                         self.btn(
@@ -1168,8 +1175,24 @@ impl Ui {
             DT_WORDBREAK,
         );
         c.label(R(224,470,width,56),"Pulse checks GitHub for signed updates at launch and once a day. You choose when to install. Save app totals in App history before restarting.",14,DIM,0,DT_WORDBREAK);
+        c.fill(R(224, 515, width, 1), LINE);
+        self.checkbox(
+            c,
+            R(224, 522, 162, 36),
+            "Monitor only",
+            m.monitor_only,
+            Action::MonitorOnly,
+        );
+        c.label(
+            R(395, 525, width - 171, 43),
+            "Block process, service, startup and user changes, new tasks and memory dumps.",
+            13,
+            DIM,
+            0,
+            DT_WORDBREAK,
+        );
         c.text(
-            R(224, 532, width, 30),
+            R(224, 562, width, 23),
             "Ctrl+F   Search        Ctrl+1 to Ctrl+9   Switch views",
             13,
             DIM,
