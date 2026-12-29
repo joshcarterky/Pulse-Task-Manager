@@ -1,5 +1,6 @@
-#define Version "0.7.1"
+#define Version "0.7.2"
 [Setup]
+SetupIconFile=..\assets\Pulse.ico
 AppId={{891E3B76-2A7E-4EA3-B4E4-1CE52541CEEF}
 AppName=Pulse Task Manager
 AppVersion={#Version}
@@ -29,6 +30,7 @@ SetupLogging=no
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
+Source: "..\assets\Pulse.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "Pulse-LICENSE.txt"; Flags: ignoreversion
 Source: "..\release\pulse_meter.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\release\Pulse.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -36,8 +38,11 @@ Source: "..\PulseNative\README.md"; DestDir: "{app}"; DestName: "Pulse-Guide.md"
 Source: "..\PulseNative\roxmltree-LICENSE-MIT.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\Pulse Task Manager"; Filename: "{app}\Pulse.exe"; Check: not PortableTest
-Name: "{userdesktop}\Pulse Task Manager"; Filename: "{app}\Pulse.exe"; Tasks: desktopicon; Check: not PortableTest
+Name: "{userprograms}\Pulse Task Manager"; Filename: "{app}\Pulse.exe"; IconFilename: "{app}\Pulse.ico"; Check: not PortableTest
+Name: "{userdesktop}\Pulse Task Manager"; Filename: "{app}\Pulse.exe"; IconFilename: "{app}\Pulse.ico"; Tasks: desktopicon; Check: not PortableTest
+
+Name: "{app}\Start test"; Filename: "{app}\Pulse.exe"; IconFilename: "{app}\Pulse.ico"; Check: PortableTest
+Name: "{app}\Desktop test"; Filename: "{app}\Pulse.exe"; IconFilename: "{app}\Pulse.ico"; Tasks: desktopicon; Check: PortableTest
 
 [Run]
 Filename: "{app}\Pulse.exe"; Parameters: "--after-update"; Flags: nowait; Check: IsUpdate

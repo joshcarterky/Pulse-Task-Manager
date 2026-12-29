@@ -31,4 +31,7 @@ Assert-Blocked {Assert-PulseReviewedSetup070 '0.7.0' ('0'*64)}
 Assert-PulseReviewedSetup071 '0.7.1' '68847159AF51DDDEB2083A806B55592EE40B1559C89EF06AB9F9043D35DC74C0'
 Assert-Blocked {Assert-PulseReviewedSetup071 '0.7.1' $reviewed}
 Assert-Blocked {Assert-PulseReviewedSetup071 '0.7.2' '68847159AF51DDDEB2083A806B55592EE40B1559C89EF06AB9F9043D35DC74C0'}
+Assert-PulseReviewedSetup072 '0.7.2' '09C5820AB4E1A1466D215D9038143EC5E05D1F5B60B953BDAAF5F46DC2E9A63D'
+Assert-Blocked {Assert-PulseReviewedSetup072 '0.7.2' $reviewed}
+Assert-Blocked {Assert-PulseReviewedSetup072 '0.7.3' '09C5820AB4E1A1466D215D9038143EC5E05D1F5B60B953BDAAF5F46DC2E9A63D'}
 Write-Host 'Release security gate fixtures passed'

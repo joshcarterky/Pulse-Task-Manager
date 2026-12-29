@@ -159,9 +159,7 @@ impl Ui {
         }
         c.fill(R(0, 0, 177, h), SIDE);
         c.fill(R(177, 0, 1, h), LINE);
-        for (i, height) in [8, 18, 30, 14, 22].into_iter().enumerate() {
-            c.fill(R(24 + i as i32 * 5, 38 - height / 2, 3, height), CYAN);
-        }
+        c.brand(R(19, 22, 32, 32));
         c.text(R(59, 6, 110, 64), "Pulse", 23, FG, 1);
         let icons = [
             "\u{e80f}", "\u{ecaa}", "\u{e81c}", "\u{e9d9}", "\u{e823}", "\u{e7e8}", "\u{e716}",

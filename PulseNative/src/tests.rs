@@ -17,6 +17,22 @@ fn update_foreground() {
         );
         assert_ne!(IsWindowVisible(window), 0);
         assert_eq!(IsIconic(window), 0);
+        for kind in [ICON_SMALL, ICON_BIG] {
+            let mut icon = 0;
+            assert_ne!(
+                SendMessageTimeoutW(
+                    window,
+                    WM_GETICON,
+                    kind as usize,
+                    0,
+                    SMTO_ABORTIFHUNG,
+                    2000,
+                    &mut icon
+                ),
+                0
+            );
+            assert_ne!(icon, 0);
+        }
         assert_eq!(
             GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST,
             0

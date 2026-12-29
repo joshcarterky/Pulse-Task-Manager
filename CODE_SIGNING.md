@@ -2,9 +2,9 @@
 
 ## Current status
 
-The 0.6.0, 0.7.0 and 0.7.1 installers are unsigned by Windows Authenticode. Pulse verifies in-app updates with a separate ECDSA P-256 signature over the version and installer SHA-256 digest. A valid update signature does not establish a Windows publisher identity.
+The 0.6.0, 0.7.0, 0.7.1 and 0.7.2 installers are unsigned by Windows Authenticode. Pulse verifies in-app updates with a separate ECDSA P-256 signature over the version and installer SHA-256 digest. A valid update signature does not establish a Windows publisher identity.
 
-For 0.7.0 and 0.7.1 the maintainer separately authorized a Codex review and passing Windows CI in place of a human GitHub approval. The manifest signer accepts only the specific SHA-256 digest of the tested unsigned setup for each version. The standard publication workflow still requires human review and Authenticode.
+For 0.7.0, 0.7.1 and 0.7.2 the maintainer separately authorized a Codex review and passing Windows CI in place of a human GitHub approval. The manifest signer accepts only the specific SHA-256 digest of the tested unsigned setup for each version. The standard publication workflow still requires human review and Authenticode.
 
 ## Responsibilities
 

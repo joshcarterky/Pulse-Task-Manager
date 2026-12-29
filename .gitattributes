@@ -1,6 +1,7 @@
 * text=auto
 *.blob binary
 *.png binary
+*.ico binary
 *.rs text eol=lf
 *.iss text eol=crlf
 *.ps1 text eol=crlf

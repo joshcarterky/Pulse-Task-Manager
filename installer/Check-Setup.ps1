@@ -8,8 +8,14 @@ if(Test-Path -LiteralPath $dir){throw 'Test path already exists'}
 $expected=(Get-FileHash ../release/Pulse.exe).Hash
 $meterHash=(Get-FileHash ../release/pulse_meter.exe).Hash
 foreach($phase in 'Install','Reinstall'){
-    $p=Start-Process -FilePath $setup -WindowStyle Hidden -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /PULSETEST=1 /DIR=""$dir""" -Wait -PassThru
+    $p=Start-Process -FilePath $setup -WindowStyle Hidden -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /PULSETEST=1 /TASKS=desktopicon /DIR=""$dir""" -Wait -PassThru
     if((Get-FileHash "$dir/pulse_meter.exe").Hash -ne $meterHash -or $p.ExitCode -ne 0 -or (Get-FileHash "$dir/Pulse.exe").Hash -ne $expected){throw "$phase failed with exit code $($p.ExitCode)"}
+    if((Get-FileHash "$dir/Pulse.ico").Hash -ne (Get-FileHash ../assets/Pulse.ico).Hash){throw 'Icon mismatch'}
+    $shell=New-Object -ComObject WScript.Shell
+    foreach($name in 'Start test','Desktop test'){
+        $link=$shell.CreateShortcut("$dir\$name.lnk")
+        if($link.TargetPath -ne "$dir\Pulse.exe" -or ($link.IconLocation -replace ',\s*0$','') -ne "$dir\Pulse.ico"){throw "Invalid $name shortcut $($link.IconLocation)"}
+    }
     "$phase verified $expected"
 }
 $p=Start-Process -FilePath "$dir/Pulse.exe" -ArgumentList '--smoke' -WorkingDirectory $dir -WindowStyle Hidden -Wait -PassThru

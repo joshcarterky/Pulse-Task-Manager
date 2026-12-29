@@ -26,7 +26,7 @@ Monitoring data stays on the PC. Update checks contact GitHub over HTTPS. Saving
 
 ## Build
 
-Use a Windows x64 Rust toolchain. This project was tested with Rust 1.101.0 and the x86_64-pc-windows-gnu target. Install Inno Setup 6 for packaging. From the PulseNative directory run the following commands.
+Install the Windows SDK and .NET Framework 4.x for icon resources. Use a Windows x64 Rust toolchain. This project was tested with Rust 1.101.0 and the x86_64-pc-windows-gnu target. Install Inno Setup 6 for packaging. From the PulseNative directory run the following commands.
 
     cargo build --release --locked
     cargo test --release --locked

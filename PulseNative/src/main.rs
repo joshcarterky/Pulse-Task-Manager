@@ -1200,8 +1200,9 @@ fn main() {
         let token = draw::init();
         let com = windows_sys::Win32::System::Com::CoInitializeEx(null(), 2);
         let inst = GetModuleHandleW(null());
-        let large = pulse_icon(32);
-        let small = pulse_icon(16);
+        let dpi = GetDpiForSystem() as i32;
+        let large = pulse_icon(dpi / 3);
+        let small = pulse_icon(dpi / 6);
         let cls = WNDCLASSW {
             hIcon: large,
             lpfnWndProc: Some(wnd),
@@ -1213,7 +1214,6 @@ fn main() {
         RegisterClassW(&cls);
         let mut area: RECT = zeroed();
         SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut area as *mut RECT).cast(), 0);
-        let dpi = GetDpiForSystem() as i32;
         let w = (1390 * dpi / 96).min(area.right - area.left - 12);
         let ht = (880 * dpi / 96).min(area.bottom - area.top - 12);
         let h = CreateWindowExW(
@@ -1233,6 +1233,7 @@ fn main() {
         if h.is_null() {
             std::process::exit(1)
         }
+        SendMessageW(h, WM_SETICON, ICON_BIG as usize, large as isize);
         SendMessageW(h, WM_SETICON, ICON_SMALL as usize, small as isize);
         DwmSetWindowAttribute(h, 20, (&1i32 as *const i32).cast(), 4);
         let app = App::create(h, smoke);

@@ -30,12 +30,16 @@ impl R {
 #[derive(Default)]
 pub struct Resources {
     pub scale: f64,
+    brand: HashMap<i32, HICON>,
     fonts: HashMap<(i32, u8), HFONT>,
     icons: HashMap<i32, HashMap<String, HICON>>,
 }
 impl Drop for Resources {
     fn drop(&mut self) {
         unsafe {
+            for icon in self.brand.values() {
+                DestroyIcon(*icon);
+            }
             for f in self.fonts.values() {
                 DeleteObject(*f);
             }
@@ -365,34 +369,42 @@ fn dpi_icons() {
     }
 }
 
-// Match the five-bar sidebar mark at both title-bar and task-switcher sizes.
+// Resource 101 is also the first icon group used by Explorer.
 pub fn pulse_icon(size: i32) -> HICON {
-    let mut pixels = Vec::new();
-    for y in 0..size {
-        for x in 0..size {
-            let u = (x * 32 + 16) / size;
-            let dy = ((y * 32 + 16) / size - 16).abs();
-            let lit = [5, 10, 15, 20, 25]
-                .iter()
-                .zip([4, 8, 12, 6, 9])
-                .any(|(&mid, height)| (u - mid).abs() < 2 && dy < height);
-            pixels.push(if lit { 0xff79c6fau32 } else { 0xff152332 });
-        }
-    }
-    let mask = vec![0u8; (size * size) as usize];
     unsafe {
-        CreateIcon(
-            null_mut(),
+        LoadImageW(
+            GetModuleHandleW(null()),
+            101usize as *const u16,
+            IMAGE_ICON,
             size,
             size,
-            1,
-            32,
-            mask.as_ptr(),
-            pixels.as_ptr().cast(),
+            LR_DEFAULTCOLOR,
         )
     }
 }
 impl Canvas<'_> {
+    pub fn brand(&mut self, r: R) {
+        let size = self.res.px(r.2);
+        let icon = *self
+            .res
+            .brand
+            .entry(size)
+            .or_insert_with(|| pulse_icon(size));
+        let t = self.raw(r);
+        unsafe {
+            DrawIconEx(
+                self.dc,
+                t.left,
+                t.top,
+                icon,
+                size,
+                size,
+                0,
+                null_mut(),
+                DI_NORMAL,
+            );
+        }
+    }
     pub fn app_icon(&mut self, r: R, e: &Row) {
         if !e.path.is_empty() {
             self.icon(r, &e.path);
@@ -406,5 +418,27 @@ impl Canvas<'_> {
         let ink = [CYAN, MINT, PURPLE, ORANGE][initial as usize % 4];
         self.rect(r, BTN, LINE, 3);
         self.center(r, &initial.to_string(), (r.2 * 2 / 3).max(11), ink, 1);
+    }
+}
+
+#[test]
+fn pulse_brand_sizes() {
+    for size in [16, 20, 24, 32, 40, 48, 64, 96, 128, 256] {
+        let h = pulse_icon(size);
+        assert!(!h.is_null(), "missing Pulse icon at {size}");
+        unsafe {
+            let mut info: ICONINFO = zeroed();
+            assert_ne!(GetIconInfo(h, &mut info), 0);
+            let mut bm: BITMAP = zeroed();
+            GetObjectW(
+                info.hbmColor,
+                size_of_val(&bm) as i32,
+                std::ptr::from_mut(&mut bm).cast(),
+            );
+            DeleteObject(info.hbmMask);
+            DeleteObject(info.hbmColor);
+            DestroyIcon(h);
+            assert_eq!((bm.bmWidth, bm.bmHeight, bm.bmBitsPixel), (size, size, 32));
+        }
     }
 }
