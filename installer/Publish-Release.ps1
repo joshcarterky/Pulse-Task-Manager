@@ -25,13 +25,21 @@ try {
     $smoke=Start-Process -FilePath $app -ArgumentList '--smoke' -PassThru -Wait -WindowStyle Hidden
     if($smoke.ExitCode){throw 'Smoke test failed'}
     $dest=(New-Item -ItemType Directory -Force ../release).FullName
+    $testedHash=(Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash
+    if($Publish){
+        & "$PSScriptRoot/../PulseNative/Measure-Pulse.ps1" -Candidate $app -Seconds 60 -Runs 2
+    }
     Copy-Item $app "$dest/Pulse.exe"
+    if((Get-FileHash "$dest/Pulse.exe").Hash -ne $testedHash){throw 'Executable changed during verification.'}
     $compiler=@("$env:LOCALAPPDATA/Programs/Inno Setup 6/ISCC.exe","${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe")|Where-Object {Test-Path $_}|Select-Object -First 1
     if(!$compiler){throw 'Install Inno Setup 6 first.'}
     & $compiler "$PSScriptRoot/Pulse.iss"
+    $setup="$dest/Pulse-Task-Manager-$version-Setup.exe"
+    $setupHash=(Get-FileHash -LiteralPath $setup).Hash
     Push-Location
     try { & "$PSScriptRoot/Check-Setup.ps1" } finally { Pop-Location }
     if($Publish){
+        if((Get-FileHash "$dest/Pulse.exe").Hash -ne $testedHash -or (Get-FileHash $setup).Hash -ne $setupHash){throw 'Installer or application changed after verification.'}
         & "$PSScriptRoot/Sign-Release.ps1" -Version $version
         cargo test --release --locked updates::tests::signed_artifact -- --ignored
         if((git status --porcelain) -or (git rev-parse HEAD) -ne $commit){throw 'Source changed during build.'}

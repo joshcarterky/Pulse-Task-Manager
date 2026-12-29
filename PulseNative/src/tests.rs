@@ -125,6 +125,9 @@ fn render_screens() {
                     "Network",
                     "Network graph",
                     "Icons",
+                    "Top20",
+                    "Mini",
+                    "Grouped",
                 ]
                 .iter(),
             )
@@ -136,7 +139,8 @@ fn render_screens() {
                 16 => 1,
                 17 => 10,
                 18 => 3,
-                19 => 0,
+                19..=21 => 0,
+                22 => 1,
                 _ => i,
             };
             if i >= 17 {
@@ -185,6 +189,66 @@ fn render_screens() {
                         });
                     }
                 }
+            }
+            m.compact = i == 21;
+            if i == 20 {
+                for (j, name) in [
+                    "chrome",
+                    "Code",
+                    "Teams",
+                    "Firefox",
+                    "Steam",
+                    "Notepad",
+                    "Photos",
+                    "Settings",
+                    "Spotify",
+                    "OneDrive",
+                    "Terminal",
+                    "Search",
+                    "Calculator",
+                    "Clock",
+                    "Paint",
+                    "Camera",
+                    "Outlook",
+                    "Store",
+                    "Mail",
+                    "Calendar",
+                    "Weather",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let id = 50 + j as u32;
+                    m.frame.rows.push(Row {
+                        id,
+                        born: 2,
+                        name: name.to_string(),
+                        cpu: 4. / (j + 1) as f64,
+                        ram: 842000000 / (j + 1) as u64,
+                        io: 0.3,
+                        gpu: 0.1,
+                        ..Default::default()
+                    });
+                    m.speeds.insert((id, 2), [2. / (j + 1) as f64, 0.]);
+                }
+            }
+            if i == 22 {
+                m = fixture();
+                m.page = 1;
+                let mut parent = m.frame.rows[1].clone();
+                parent.path = r"C:\Example\Discord.exe".into();
+                parent.cpu = 22.;
+                m.frame.rows[1] = parent.clone();
+                for id in 31..=32 {
+                    m.frame.rows.push(Row {
+                        id,
+                        parent: 11,
+                        born: 2,
+                        cpu: 0.5,
+                        ..parent.clone()
+                    });
+                }
+                m.expanded.insert((11, 1));
             }
             if i == 1 {
                 m.frame.rows[1].path = r"C:\Example\App.exe".into();
@@ -237,6 +301,7 @@ fn render_screens() {
                 _ => {}
             }
             let (w, h, scale) = match i {
+                21 => (399, 281, 1.),
                 0 => (1340, 815, 1.),
                 1 => (1100, 680, 1.25),
                 2 => (1100, 680, 1.),
@@ -266,6 +331,18 @@ fn render_screens() {
                         .any(|(_, a)| matches!(a,Action::Close(r,true) if r.id==11))
                 );
             }
+            if i == 22 {
+                assert!(
+                    ui.hits
+                        .iter()
+                        .any(|(_, a)| matches!(a, Action::Expand((11, 1))))
+                );
+                assert!(
+                    ui.hits
+                        .iter()
+                        .any(|(_, a)| matches!(a, Action::Select((31, 2))))
+                );
+            }
             if i == 17 {
                 assert!(
                     ui.hits
@@ -279,8 +356,53 @@ fn render_screens() {
             }
             GdiFlush();
             let bytes = std::slice::from_raw_parts(ptr as *const u8, (pw * ph * 4) as usize);
-            assert!(ui.hits.len() >= 11);
-            assert!(bytes.contains(&255));
+            if i == 21 {
+                assert!(ui.hits.iter().any(|(_, a)| matches!(a, Action::Compact)));
+            } else {
+                assert!(ui.hits.len() >= 11);
+            }
+            if i == 20 {
+                assert_eq!(
+                    ui.hits
+                        .iter()
+                        .filter(|(r, a)| matches!(a, Action::Select(_)) && r.3 == 22)
+                        .count(),
+                    20
+                );
+            }
+
+            // A painted surface and actual foreground text, independent of the palette.
+            for color in [if i == 21 { BG } else { PANEL }, FG] {
+                let bgr = color.to_le_bytes();
+                assert!(
+                    bytes
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .any(|pixel| pixel[..3] == bgr[..3]),
+                    "{title} missing {color:#x}"
+                );
+            }
+            if matches!(i, 0 | 1 | 10 | 19) {
+                let rows: Vec<_> = ui
+                    .hits
+                    .iter()
+                    .filter_map(|(r, a)| matches!(a, Action::Select(_)).then_some(*r))
+                    .collect();
+                assert!(rows.len() >= 2);
+                assert_eq!(
+                    rows[1].1 - rows[0].1,
+                    if i == 1 { view::ROW_HEIGHT } else { 22 }
+                );
+                assert!(rows.iter().all(|r| r.1 + r.3 <= h - 20));
+                assert_eq!(
+                    ui.hits
+                        .iter()
+                        .filter(|(_, a)| matches!(a, Action::Metric(_)))
+                        .count(),
+                    4
+                );
+            }
             let mut out = b"BM".to_vec();
             out.extend_from_slice(&(54 + bytes.len() as u32).to_le_bytes());
             out.extend_from_slice(&[0, 0, 0, 0, 54, 0, 0, 0]);
@@ -416,10 +538,82 @@ fn preference_fixture() {
     m.load();
     assert_eq!(m.rate, 3);
     assert!(m.auto_net);
+    m.layout.widths[3] = 0;
+    m.layout.resize(0, 1, 25, 750);
+    m.layout.grouped = false;
+    m.layout.heat = false;
+    m.layout.save();
     m.auto_net = false;
     m.save();
     let mut next = Model::default();
     next.load();
+    assert_eq!(next.layout, m.layout);
     assert!(!next.auto_net);
     assert_eq!(next.rate, 3);
+}
+
+#[test]
+fn compact_window_restores_bounds() {
+    unsafe {
+        let h = CreateWindowExW(
+            0,
+            w!("STATIC"),
+            w!("Pulse test"),
+            WS_OVERLAPPEDWINDOW,
+            30,
+            30,
+            1090,
+            670,
+            null_mut(),
+            null_mut(),
+            GetModuleHandleW(null()),
+            null(),
+        );
+        assert!(!h.is_null());
+        let dimensions = || {
+            let mut r = zeroed();
+            GetWindowRect(h, &mut r);
+            (r.right - r.left, r.bottom - r.top)
+        };
+        let original = dimensions();
+        toggle_compact(h);
+        assert!(RESTORE.get().is_some());
+        assert!(dimensions().0 < original.0);
+        toggle_compact(h);
+        assert!(RESTORE.get().is_none());
+        assert_eq!(dimensions(), original);
+        DestroyWindow(h);
+    }
+}
+
+#[test]
+fn rolling_cpu_leaders() {
+    let mut m = Model::default();
+    for n in 0..3 {
+        let rows = (1..=12)
+            .map(|id| Row {
+                id,
+                born: if n == 2 { 2 } else { 1 },
+                cpu: if id == 12 { 70. + n as f64 } else { id as f64 },
+                ..Default::default()
+            })
+            .collect();
+        m.accept(
+            Frame {
+                rows,
+                ..Default::default()
+            },
+            1000 * n,
+            n.to_string(),
+            8,
+        );
+    }
+    let h = &m.history;
+    assert_eq!(
+        h[0].top.iter().map(|x| x.app.id).collect::<Vec<_>>(),
+        [12, 11, 10, 9, 8]
+    );
+    assert_eq!((h[0].top[0].cpu, h[1].top[0].cpu), (70., 71.));
+    assert!(std::rc::Rc::ptr_eq(&h[0].top[0].app, &h[1].top[0].app));
+    assert!(!std::rc::Rc::ptr_eq(&h[1].top[0].app, &h[2].top[0].app));
 }

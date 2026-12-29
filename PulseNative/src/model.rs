@@ -95,6 +95,9 @@ pub enum Action {
     Startup(Vec<String>),
     Network,
     Tree,
+    Compact,
+    Columns,
+    Resize(usize, usize, i32),
     Expand(Key),
     DeviceView,
     Pause,
@@ -124,11 +127,16 @@ pub enum Action {
     Saved,
     DefaultPage(usize),
 }
+#[derive(Clone)]
+pub struct CpuLeader {
+    pub app: std::rc::Rc<Row>,
+    pub cpu: f64,
+}
 pub struct Sample {
     pub time: String,
     pub at: u64,
     pub values: [f64; 5],
-    pub top: Vec<Row>,
+    pub top: Vec<CpuLeader>,
 }
 #[derive(Default)]
 pub struct Usage {
@@ -150,7 +158,11 @@ pub struct Model {
     pub network: Option<meter::Meter>,
     pub auto_net: bool,
     pub net_ready: bool,
+    pub net_pending: bool,
     pub page: usize,
+    pub compact: bool,
+    pub telemetry: Option<String>,
+    pub layout: dashboard::Layout,
     pub tree: bool,
     pub expanded: std::collections::HashSet<Key>,
     pub detailed: bool,
@@ -196,7 +208,11 @@ impl Default for Model {
             network: None,
             auto_net: true,
             net_ready: false,
+            net_pending: false,
             page: 0,
+            compact: false,
+            telemetry: None,
+            layout: Default::default(),
             tree: false,
             expanded: Default::default(),
             detailed: false,
@@ -283,9 +299,32 @@ impl Model {
         self.time = time.clone();
         if f.cpu.is_finite() {
             self.peak = self.peak.max(f.cpu);
-            let mut ranked: Vec<_> = f.rows.iter().filter(|r| r.cpu > 0.).collect();
-            ranked.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
-            let top = ranked.into_iter().take(5).cloned().collect();
+            // Retain just five leaders, sharing their identity across consecutive samples.
+            let mut ranked: Vec<&Row> = Vec::with_capacity(5);
+            for r in f.rows.iter().filter(|r| r.cpu > 0.) {
+                if ranked.len() == 5 && r.cpu <= ranked[4].cpu {
+                    continue;
+                }
+                let at = ranked.partition_point(|p| p.cpu >= r.cpu);
+                ranked.truncate(4);
+                ranked.insert(at, r);
+            }
+            let previous = self.history.back();
+            let top = ranked
+                .into_iter()
+                .map(|r| {
+                    let app = previous
+                        .and_then(|s| {
+                            s.top.iter().find(|e| {
+                                key(&e.app) == key(r)
+                                    && e.app.path == r.path
+                                    && e.app.name == r.name
+                            })
+                        })
+                        .map_or_else(|| std::rc::Rc::new(r.clone()), |e| e.app.clone());
+                    CpuLeader { app, cpu: r.cpu }
+                })
+                .collect();
             let values = [f.cpu, f.memory, f.gpu, f.disk, f.down];
             self.history.push_back(Sample {
                 time: time.clone(),
@@ -311,7 +350,7 @@ impl Model {
                 self.network = None;
                 self.net_ready = false;
                 if self.sort == 5 {
-                    self.sort = 1;
+                    self.sort = if self.layout.widths[1] != 0 { 1 } else { 0 };
                 }
                 None
             }
@@ -332,7 +371,11 @@ impl Model {
                     .insert(r.path.to_lowercase(), (r.cpu_ms, r.total_io));
             }
             let k = if r.path.is_empty() { &r.name } else { &r.path };
-            let u = self.totals.entry(k.clone()).or_default();
+            let u = if let Some(u) = self.totals.get_mut(k) {
+                u
+            } else {
+                self.totals.entry(k.clone()).or_default()
+            };
             if let Some(counts) = &counts {
                 let b = counts.get(&r.id).copied().unwrap_or_default();
                 if b != (0, 0) && dt > 0. {
@@ -351,6 +394,10 @@ impl Model {
             }
             u.peak = u.peak.max(r.ram);
             u.last.clone_from(&time);
+        }
+        if !self.expanded.is_empty() {
+            self.expanded
+                .retain(|k| f.rows.iter().any(|r| key(r) == *k));
         }
         self.frame = f;
         if self.last.saturating_sub(self.extra_at) >= 5000 && matches!(self.page, 6 | 8) {
@@ -422,6 +469,7 @@ impl Model {
         }
     }
     pub fn load(&mut self) {
+        self.layout = dashboard::Layout::load();
         if let Some(data) = settings_path().and_then(|p| std::fs::read_to_string(p).ok()) {
             let settings: Vec<_> = data
                 .split_whitespace()
@@ -436,12 +484,16 @@ impl Model {
                 self.rate = rate;
                 self.top = top == 1;
                 self.default_page = page;
+                if self.layout.widths[self.sort] == 0 {
+                    self.sort = 0;
+                    self.reverse = true;
+                }
                 self.navigate(page)
             }
         }
     }
 }
-fn settings_path() -> Option<std::path::PathBuf> {
+pub fn settings_path() -> Option<std::path::PathBuf> {
     std::env::var_os("LOCALAPPDATA")
         .map(|p| std::path::PathBuf::from(p).join("Desktop Foundry/Pulse Native/settings.txt"))
 }

@@ -1,4 +1,4 @@
-﻿#define Version "0.5.1"
+﻿#define Version "0.6.0"
 [Setup]
 AppId={{891E3B76-2A7E-4EA3-B4E4-1CE52541CEEF}
 AppName=Pulse Task Manager

@@ -1,4 +1,6 @@
 use super::*;
+pub const TOP_HEIGHT: i32 = 22;
+pub const ROW_HEIGHT: i32 = 46;
 #[derive(Default)]
 pub struct Ui {
     pub hits: Vec<(R, Action)>,
@@ -17,11 +19,23 @@ impl Ui {
     }
     pub fn btn(&mut self, c: &mut Canvas, r: R, name: &str, color: u32, bg: u32, a: Action) {
         let color2 = if self.hot(r) || self.focus == Some(self.hits.len()) {
-            0x314461
+            HOVER
         } else {
             bg
         };
-        c.rect(r, color2, color2, 8);
+        let stroke = if bg == SELECTED {
+            CYAN
+        } else if bg == BTN {
+            LINE
+        } else {
+            color2
+        };
+        c.rect(r, color2, stroke, 4);
+        let color = if bg == BTN && matches!(color, PURPLE | MINT | ORANGE | CYAN) {
+            FG
+        } else {
+            color
+        };
         c.center(r.pad(2), name, 14, color, 1);
         self.hits.push((r, a))
     }
@@ -33,7 +47,7 @@ impl Ui {
             let h = (r.3 * r.3 / height).max(20).min(r.3);
             let dy = (r.3 - h) * m.y[id] as i32 / m.limit[id] as i32;
             let b = R(r.0 + r.2 - 10, r.1, 10, r.3);
-            c.rect(R(b.0 + 1, b.1 + dy, 7, h), 0x40516c, 0x40516c, 4);
+            c.rect(R(b.0 + 1, b.1 + dy, 7, h), 0x56616b, 0x56616b, 4);
             self.bars.push((b, id, dy, h));
             self.hits.push((b, Action::Scroll(id)))
         }
@@ -44,41 +58,134 @@ impl Ui {
         self.bars.clear();
         self.edit = R::default();
         c.fill(R(0, 0, w, h), BG);
-        c.fill(R(0, 0, 177, h), 0x0c1424);
+        if m.compact {
+            self.btn(
+                c,
+                R(w - 108, 10, 96, 30),
+                "Full view",
+                FG,
+                BTN,
+                Action::Compact,
+            );
+            self.btn(
+                c,
+                R(w - 192, 10, 78, 30),
+                if m.paused { "Resume" } else { "Pause" },
+                FG,
+                BTN,
+                Action::Pause,
+            );
+            c.text(
+                R(14, 10, w - 210, 30),
+                if m.paused {
+                    "Paused"
+                } else if m.error {
+                    "Update failed"
+                } else {
+                    live_label(RATES[m.rate])
+                },
+                13,
+                MINT,
+                0,
+            );
+            let f = &m.frame;
+            let bh = (h - 80) / 5;
+            for (i, v) in [f.cpu, f.memory, f.gpu, f.disk, f.down]
+                .into_iter()
+                .enumerate()
+            {
+                let y = 47 + i as i32 * bh;
+                c.fill(R(12, y, w - 24, 1), LINE);
+                c.text(
+                    R(14, y, 75, bh),
+                    if i == 4 { "Down ↓" } else { METRICS[i] },
+                    14,
+                    FG,
+                    1,
+                );
+                let mut values: Vec<_> = m
+                    .history
+                    .iter()
+                    .rev()
+                    .take(60)
+                    .map(|s| s.values[i])
+                    .collect();
+                values.reverse();
+                if i == 4 {
+                    let peak = values.iter().copied().fold(1., f64::max);
+                    for n in &mut values {
+                        *n = 100. * *n / peak;
+                    }
+                }
+                c.plot(
+                    R(95, y + 6, w - 208, bh - 12),
+                    &values,
+                    60,
+                    INKS[i],
+                    false,
+                    None,
+                );
+                c.right(
+                    R(w - 110, y, 96, bh),
+                    &if i == 4 { num(v, " Mbps", 1) } else { pct(v) },
+                    15,
+                    FG,
+                    1,
+                );
+            }
+            c.text(
+                R(14, h - 32, w - 28, 28),
+                &format!("Upload ↑ {}     ·     {}", num(f.up, " Mbps", 1), m.time),
+                12,
+                DIM,
+                0,
+            );
+            if let Some((r, _)) = self.focus.and_then(|i| self.hits.get(i)) {
+                unsafe {
+                    DrawFocusRect(c.dc, &c.raw(r.pad(2)));
+                }
+            }
+            return;
+        }
+        if m.page == 0 {
+            self.btn(
+                c,
+                R(w - 310, 20, 112, 36),
+                "Compact",
+                FG,
+                BTN,
+                Action::Compact,
+            );
+        }
+        c.fill(R(0, 0, 177, h), SIDE);
         c.fill(R(177, 0, 1, h), LINE);
-        c.center(R(10, 18, 54, 59), "∿", 44, CYAN, 1);
-        c.text(R(64, 18, 110, 59), "Pulse", 28, FG, 1);
+        for (i, height) in [8, 18, 30, 14, 22].into_iter().enumerate() {
+            c.fill(R(24 + i as i32 * 5, 38 - height / 2, 3, height), CYAN);
+        }
+        c.text(R(59, 6, 110, 64), "Pulse", 23, FG, 1);
         let icons = [
             "\u{e80f}", "\u{ecaa}", "\u{e81c}", "\u{e9d9}", "\u{e823}", "\u{e7e8}", "\u{e716}",
             "\u{e9d5}", "\u{e713}", "\u{e713}", "\u{e968}",
         ];
-        let colors = [
-            CYAN, PURPLE, ORANGE, MINT, PURPLE, CYAN, MINT, CYAN, ORANGE, PURPLE, MINT,
-        ];
-        let step = 55.min((h - 202) / 11);
+        let step = 47.min((h - 186) / 11);
         for (index, i) in [0, 1, 2, 3, 10, 4, 5, 6, 7, 8, 9].into_iter().enumerate() {
-            let r = R(13, 102 + index as i32 * step, 151, step - 6);
-            let bg = if self.hot(r) {
-                0x314461
-            } else if m.page == i {
-                match colors[i] {
-                    CYAN => 0x143e4f,
-                    PURPLE => 0x312f50,
-                    ORANGE => 0x3c3027,
-                    _ => 0x193f40,
-                }
-            } else {
-                0x0c1424
-            };
-            c.rect(r, bg, bg, 8);
-            c.text(R(21, r.1, 32, r.3), icons[i], 19, FG, 2);
+            let r = R(9, 76 + index as i32 * step, 159, step - 3);
+            let active = m.page == i;
+            if active || self.hot(r) {
+                let bg = if self.hot(r) { HOVER } else { BTN };
+                c.rect(r, bg, bg, 4);
+            }
+            if active {
+                c.fill(R(r.0, r.1 + 7, 3, r.3 - 14), CYAN);
+            }
             c.text(
-                R(55, r.1, 109, r.3),
-                if i == 1 { "Apps" } else { TITLES[i] },
-                16,
-                FG,
-                1,
+                R(24, r.1, 27, r.3),
+                icons[i],
+                17,
+                if active { CYAN } else { DIM },
+                2,
             );
+            c.text(R(53, r.1, 113, r.3), TITLES[i], 15, FG, u8::from(active));
             self.hits.push((r, Action::Page(i)));
         }
         self.btn(
@@ -105,13 +212,13 @@ impl Ui {
         } else {
             c.text(
                 R(23, h - 48, 150, 32),
-                concat!("Pulse   /   ", env!("CARGO_PKG_VERSION")),
+                concat!("Version ", env!("CARGO_PKG_VERSION")),
                 12,
                 DIM,
                 0,
             );
         }
-        c.text(R(202, 6, 208, 64), TITLES[m.page], 29, FG, 1);
+        c.text(R(202, 6, 208, 64), TITLES[m.page], 24, FG, 1);
         let x = if m.page == 3 { 420 } else { 390 };
         let (msg, col) = if m.paused {
             ("Ⅱ   Paused", MINT)
@@ -189,11 +296,7 @@ impl Ui {
     }
     fn overview(&mut self, c: &mut Canvas, m: &mut Model, w: i32, h: i32, cores: u32) {
         let tree = m.tree && m.page == 1 && m.query.trim().is_empty();
-        let count = if tree {
-            tree::order(m.matching(), &m.expanded).len()
-        } else {
-            m.matching().len()
-        };
+        let grouped = m.layout.grouped && !tree && m.query.trim().is_empty();
         let big = m.page == 0;
         let tw = w - 210;
         let f = &m.frame;
@@ -225,30 +328,33 @@ impl Ui {
             .rev()
             .map(|s| s.values)
             .collect();
+        let strip_height = if big { 134 } else { 63 };
+        c.card(R(200, 76, tw - 12, strip_height));
         for (i, v) in [f.cpu, f.memory, f.gpu, f.disk].iter().enumerate() {
-            let x = 200 + tw * i as i32 / 4;
-            let sz = tw * (i as i32 + 1) / 4 - tw * i as i32 / 4 - 12;
-            self.hits
-                .push((R(x, 76, sz, if big { 162 } else { 63 }), Action::Metric(i)));
+            let edge = |n: usize| 200 + (tw - 12) * n as i32 / 4;
+            let x = edge(i);
+            let sz = edge(i + 1) - x;
+            let bounds = R(x, 76, sz, strip_height);
+            self.hits.push((bounds, Action::Metric(i)));
+            if self.hot(bounds) {
+                c.fill(bounds.pad(3), BTN);
+            }
+            if i > 0 {
+                c.fill(R(x, 89, 1, strip_height - 26), LINE);
+            }
             if big {
-                c.rect(
-                    R(x, 76, sz, 162),
-                    PANEL,
-                    [0x227d8f, 0x685a92, 0x328174, 0x885f40][i],
-                    13,
-                );
                 c.text(
-                    R(x + 13, 89, 29, 25),
+                    R(x + 14, 86, 25, 30),
                     ["\u{e950}", "\u{e964}", "\u{e7f4}", "\u{eda2}"][i],
-                    19,
+                    16,
                     INKS[i],
                     2,
                 );
-                c.text(R(x + 42, 89, sz - 50, 25), METRICS[i], 17, FG, 1);
-                c.text(R(x + 13, 114, sz - 26, 45), &pct(*v), 32, FG, 1);
-                c.text(R(x + 13, 159, sz - 26, 22), &notes[i], 13, DIM, 0);
+                c.text(R(x + 37, 86, sz - 111, 30), METRICS[i], 15, FG, 1);
+                c.right(R(x + sz - 74, 84, 60, 34), &pct(*v), 21, FG, 1);
+                c.text(R(x + 14, 116, sz - 28, 22), &notes[i], 13, DIM, 0);
                 c.plot(
-                    R(x + 13, 181, sz - 26, 44),
+                    R(x + 13, 146, sz - 27, 50),
                     &recent.iter().map(|s| s[i]).collect::<Vec<_>>(),
                     recent.len().max(12),
                     INKS[i],
@@ -256,94 +362,98 @@ impl Ui {
                     None,
                 );
             } else {
-                c.card(R(x, 76, sz, 63));
                 let a = (sz - 22) * 5 / 9;
                 c.text(R(x + 11, 77, a, 60), METRICS[i], 15, DIM, 1);
-                c.text(R(x + 11 + a, 77, sz - 22 - a, 60), &pct(*v), 20, PURPLE, 1)
+                c.right(R(x + 11 + a, 77, sz - 22 - a, 60), &pct(*v), 19, FG, 1)
             }
         }
-        let y = if big { 250 } else { 151 };
+        let y = if big { 222 } else { 151 };
         let ww = tw * 7 / 10 - 12;
         let hh = h - y - 20;
         let sx = 212 + ww;
         let sw = w - sx - 22;
         c.card(R(200, y, ww, hh));
         let inner = ww - 26;
-        let sx2 = 213 + inner / 3 + 6;
+        let row_h = if big { TOP_HEIGHT } else { ROW_HEIGHT };
         c.text(
-            R(213, y + 13, inner / 3, 55),
-            if big { "Top apps" } else { "Processes" },
-            20,
+            R(213, y + 8, 115, 38),
+            if big { "Top 20 apps" } else { "Processes" },
+            17,
             FG,
             1,
         );
+        let mut sx2 = if big { 338 } else { 323 };
         if !big {
             self.btn(
                 c,
-                R(sx2, y + 20, 92, 41),
-                if m.tree { "Flat list" } else { "Tree view" },
-                PURPLE,
+                R(sx2, y + 9, 82, 36),
+                if m.tree { "List view" } else { "Tree view" },
+                FG,
                 BTN,
                 Action::Tree,
             );
+            sx2 += 88;
         }
-        let sx2 = if big { sx2 } else { sx2 + 98 };
-        self.search(c, R(sx2, y + 19, ww + 181 - sx2, 43));
-        let color = if big { CYAN } else { PURPLE };
-        let online = m.network.is_some() || m.net_ready;
-        let col = |j: usize| 213 + (inner - 12) * [0, 30, 42, 57, 69, 80, 100][j] / 100;
-        for (i, name) in [
-            "App",
-            "CPU",
-            "Memory",
-            if inner < 660 { "I/O" } else { "I/O MB/s" },
-            "GPU",
-            "Network",
-        ]
-        .iter()
-        .enumerate()
-        {
-            let r = R(col(i) + 3, y + 71, col(i + 1) - col(i) - 6, 34);
+        self.search(c, R(sx2, y + 9, ww + 97 - sx2, 36));
+        self.btn(
+            c,
+            R(ww + 104, y + 9, 82, 36),
+            "Columns",
+            FG,
+            BTN,
+            Action::Columns,
+        );
+        let color = CYAN;
+        let online = m.network.is_some() || m.net_ready || m.net_pending;
+        let edges = m.layout.edges(inner - 12);
+        let col = |i: usize| edges[i];
+        for (i, &title) in dashboard::HEADERS.iter().enumerate() {
+            if m.layout.widths[i] == 0 {
+                continue;
+            }
+            let name = if i == 3 && col(i + 1) - col(i) < 84 {
+                "I/O"
+            } else {
+                title
+            };
+            let r = R(col(i) + 3, y + 49, col(i + 1) - col(i) - 6, 30);
             let mut s = name.to_string();
             if m.sort == i {
                 s += if m.reverse { " ↑" } else { " ↓" }
             }
-            self.btn(
-                c,
-                r,
-                &s,
-                if m.sort == i { color } else { DIM },
-                PANEL,
-                Action::Sort(i),
-            )
+            if self.hot(r) {
+                c.fill(r, HOVER);
+            }
+            let ink = if m.sort == i { color } else { DIM };
+            if i == 0 {
+                c.text(R(r.0 + 4, r.1, r.2 - 4, r.3), &s, 13, ink, 1);
+            } else {
+                c.right(R(r.0, r.1, r.2 - 3, r.3), &s, 13, ink, 1);
+            }
+            self.hits.push((r, Action::Sort(i)));
         }
-        let area = R(213, y + 108, inner, hh - 121);
-        self.bar(c, m, area, 0, count as i32 * 55);
-        let f = &m.frame;
-        let items = if tree {
-            tree::order(m.matching(), &m.expanded)
-        } else {
-            vec![]
-        };
-        let rows = if tree {
-            items.iter().map(|r| r.row).collect()
-        } else {
-            m.matching()
-        };
-        let selected = if !big {
-            rows.iter()
-                .find(|r| Some(key(r)) == m.selected)
-                .copied()
-                .or_else(|| {
-                    if m.selected.is_none() {
-                        rows.first().copied()
-                    } else {
-                        None
-                    }
-                })
-                .cloned()
-        } else {
+        for i in 0..5 {
+            if m.layout.widths[i] != 0
+                && let Some(j) = (i + 1..6).find(|j| m.layout.widths[*j] != 0)
+            {
+                c.fill(R(col(j), y + 56, 1, 16), LINE);
+                self.hits.push((
+                    R(col(j) - 4, y + 49, 9, 30),
+                    Action::Resize(i, j, inner - 12),
+                ));
+            }
+        }
+        c.fill(R(213, y + 80, inner, 1), LINE);
+        let area = R(213, y + 82, inner, hh - 91);
+        let rows = dashboard::lines(m);
+        let count = rows.len();
+        let scroll = m.y[0].min((count as i32 * row_h - area.3).max(0) as usize);
+        let selected = if big {
             None
+        } else {
+            rows.iter()
+                .find(|l| (!grouped || l.n == 0) && m.selected.is_none_or(|k| key(l.row) == k))
+                .map(|l| l.row.clone())
         };
         let clip = c.clip(area);
         if count == 0 {
@@ -355,32 +465,41 @@ impl Ui {
                 0,
             )
         }
-        for (i, e) in rows
+        for (i, l) in rows
             .iter()
             .enumerate()
-            .skip(m.y[0] / 55)
-            .take(area.3 as usize / 55 + 2)
+            .skip(scroll / row_h as usize)
+            .take((area.3 / row_h + 2) as usize)
         {
-            let yy = area.1 + i as i32 * 55 - m.y[0] as i32;
-            let r = R(213, yy, inner - 12, 55);
-            let mut hit = r;
-            hit.1 = yy.max(area.1);
-            hit.3 = (yy + 55).min(area.1 + area.3) - hit.1;
+            let e = l.row;
+            let yy = area.1 + i as i32 * row_h - scroll as i32;
+            let r = R(213, yy, inner - 12, row_h);
+            let top = yy.max(area.1);
+            let hit = R(r.0, top, r.2, (yy + row_h).min(area.1 + area.3) - top);
             if hit.3 <= 0 {
                 continue;
             }
-            if self.hot(hit) || selected.as_ref().is_some_and(|s| key(s) == key(e)) {
-                let bg = if self.hot(hit) { 0x314461 } else { 0x493a66 };
-                c.rect(r, bg, bg, 8)
+            let header = grouped && l.n > 0;
+            let hot = self.hot(hit);
+            let active = !header && selected.as_ref().is_some_and(|s| key(s) == key(e));
+            if hot || active {
+                c.fill(r, if hot { HOVER } else { SELECTED })
             }
-            self.hits.push((hit, Action::Select(key(e))));
-            let shift = if tree {
-                20 + items[i].depth.min(3) as i32 * 12
+            self.hits.push((
+                hit,
+                if header {
+                    Action::Expand(key(e))
+                } else {
+                    Action::Select(key(e))
+                },
+            ));
+            let shift = if tree || header || l.depth > 0 {
+                18 + l.depth.min(3) as i32 * 12
             } else {
                 0
             };
-            if tree && items[i].children > 0 {
-                let arrow = R(213 + shift - 20, hit.1, 22, hit.3);
+            if l.n > 0 {
+                let arrow = R(213 + shift - 18, hit.1, 20, hit.3);
                 c.center(
                     arrow,
                     if m.expanded.contains(&key(e)) {
@@ -388,79 +507,107 @@ impl Ui {
                     } else {
                         "+"
                     },
-                    18,
-                    PURPLE,
+                    16,
+                    CYAN,
                     1,
                 );
                 self.hits.push((arrow, Action::Expand(key(e))));
             }
-            c.icon(R(219 + shift, yy + 15, 24, 24), &e.path);
+            let size = if big { 16 } else { 20 };
+            c.app_icon(R(217 + shift, yy + (row_h - size) / 2, size, size), e);
+            let left = 223 + shift + size;
+            let badge = if header { 28 } else { 0 };
             c.text(
-                R(248 + shift, yy + 7, col(1) - 250 - shift, 21),
+                R(
+                    left,
+                    if big { yy } else { yy + 3 },
+                    col(1) - left - badge - 2,
+                    if big { row_h } else { 21 },
+                ),
                 friendly(&e.name),
-                14,
+                if big { 13 } else { 14 },
                 FG,
-                1,
+                u8::from(header || !big),
             );
-            c.text(
-                R(248 + shift, yy + 27, col(1) - 250 - shift, 18),
-                &if big {
-                    category(e)
+            if header {
+                c.right(
+                    R(col(1) - 30, yy, 27, row_h),
+                    &format!("×{}", l.n),
+                    12,
+                    CYAN,
+                    0,
+                );
+            }
+            if !big {
+                let note = if header {
+                    "Group totals · peak GPU".into()
+                } else if tree && l.n > 0 {
+                    format!("PID {} · {} children", e.id, l.n)
                 } else {
-                    if tree && items[i].children > 0 {
-                        format!("PID {} · {} children", e.id, items[i].children)
+                    format!("PID {} · {}", e.id, category(e))
+                };
+                c.text(
+                    R(left, yy + 23, col(1) - left - badge - 2, 18),
+                    &note,
+                    12,
+                    DIM,
+                    0,
+                );
+            }
+            for (j, &v) in l.values.iter().enumerate() {
+                let k = j + 1;
+                if m.layout.widths[k] == 0 {
+                    continue;
+                }
+                let width = col(k + 1) - col(k);
+                let level = dashboard::intensity(j, v, m.frame.total);
+                if m.layout.heat && !hot && !active && level > 0.02 {
+                    let tint = if level > 0.75 {
+                        0x51402d
+                    } else if level > 0.35 {
+                        0x254154
+                    } else if level > 0.1 {
+                        0x213441
                     } else {
-                        format!("PID {}", e.id)
-                    }
-                },
-                12,
-                DIM,
-                0,
-            );
-            for (j, s) in [
-                num(e.cpu, "%", 1),
-                mb(e.ram),
-                num(e.io, "", 2),
-                num(e.gpu, "%", 1),
-                if m.net_ready {
-                    speed(m.net_mbps(e))
-                } else {
-                    "—".into()
-                },
-            ]
-            .iter()
-            .enumerate()
-            {
-                c.center(
-                    R(col(j + 1), yy, col(j + 2) - col(j + 1), 55),
-                    s,
+                        0x1e2931
+                    };
+                    c.fill(R(col(k) + 1, yy + 1, width - 2, row_h - 2), tint);
+                }
+                let text = match j {
+                    0 | 3 => num(v, "%", 1),
+                    1 => mb(v as u64),
+                    2 => num(v, "", 2),
+                    _ if v.is_finite() => speed(v),
+                    _ => "—".into(),
+                };
+                c.right(
+                    R(col(k), yy, width - 6, row_h),
+                    &text,
                     13,
-                    if j == 4 && m.net_ready && m.net_mbps(e) > 0. {
+                    if j == 4 && v > 0. {
                         MINT
-                    } else if m.sort == j + 1 {
+                    } else if m.sort == k {
                         color
                     } else {
                         FG
                     },
-                    1,
-                )
+                    u8::from(m.sort == k),
+                );
             }
         }
+        self.bar(c, m, area, 0, count as i32 * row_h);
+        let f = &m.frame;
         c.restore(clip);
         if big {
             let split = (hh + 12) * 3 / 5 - 12;
             c.card(R(sx, y, sw, split));
             let x = sx + 17;
             let sz = sw - 34;
-            c.text(R(x, y + 17, sz, 32), "Network", 20, FG, 1);
+            c.text(R(x, y + 17, sz, 32), "Network", 17, FG, 1);
             self.btn(
                 c,
                 R(x + sz - 103, y + 15, 103, 34),
-                if online {
-                    "By app  →"
-                } else {
-                    "Enable rates"
-                },
+                if online { "App usage" } else { "Enable rates" },
                 MINT,
                 BTN,
                 if online {
@@ -470,15 +617,15 @@ impl Ui {
                 },
             );
             c.text(
-                R(x, y + 49, sz, 48),
+                R(x, y + 49, sz, 42),
                 &format!("↓ {}    ↑ {}", num(f.down, "", 1), num(f.up, " Mbps", 1)),
-                19,
-                MINT,
+                17,
+                FG,
                 1,
             );
             let peak = recent.iter().map(|v| v[4]).fold(0., f64::max);
             c.plot(
-                R(x, y + 97, sz, split - 146),
+                R(x, y + 92, sz, split - 139),
                 &recent
                     .iter()
                     .map(|v| 100. * v[4] / peak.max(0.001))
@@ -490,12 +637,14 @@ impl Ui {
             );
             c.text(
                 R(x, y + split - 49, sz, 32),
-                &if !online {
+                &if m.net_pending {
+                    "Starting app speeds…".into()
+                } else if !online {
                     "App speeds off · Enable rates".into()
                 } else if !m.net_ready {
                     "Measuring app speeds…".into()
                 } else {
-                    format!("Peak ↓  {}", num(peak, " Mbps", 1))
+                    format!("Peak download  {}", num(peak, " Mbps", 1))
                 },
                 13,
                 DIM,
@@ -504,29 +653,32 @@ impl Ui {
             let sy = y + split + 12;
             let sh = h - sy - 20;
             c.card(R(sx, sy, sw, sh));
-            c.text(R(x, sy + 17, sz, 30), "System activity", 18, FG, 1);
-            c.label(
-                R(x, sy + 47, sz, sh - 108),
-                &format!(
-                    "{} processes   ·   {} free\nCPU peak this session: {}",
-                    f.rows.len(),
+            c.text(R(x, sy + 6, sz, 29), "System activity", 16, FG, 1);
+            let line = ((sh - 79) / 3).min(32);
+            for (i, (label, value)) in [
+                ("Processes", f.rows.len().to_string()),
+                (
+                    "Free memory",
                     num(
                         f.total as f64 * (1. - f.memory / 100.) / 1073741824.,
                         " GB",
-                        1
+                        1,
                     ),
-                    pct(m.peak)
                 ),
-                14,
-                DIM,
-                0,
-                DT_WORDBREAK,
-            );
+                ("Peak CPU", pct(m.peak)),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let top = sy + 34 + i as i32 * line;
+                c.text(R(x, top, sz - 85, line), label, 13, DIM, 0);
+                c.right(R(x + sz - 85, top, 85, line), value, 13, FG, 1);
+            }
             self.btn(
                 c,
-                R(x + 3, h - 78, sz - 6, 38),
-                "Explore CPU history   →",
-                ORANGE,
+                R(x, h - 62, sz, 32),
+                "CPU history",
+                FG,
                 BTN,
                 Action::Page(2),
             )
@@ -539,7 +691,7 @@ impl Ui {
             let sz = sw - 34;
             if let Some(e) = selected {
                 let area = R(x, y + 17, sz, hh - 124);
-                let desc = explain(&e.name);
+                let desc = format!("{}\n\n{}", dashboard::insight(m, &e), explain(&e.name));
                 let path = if e.path.is_empty() {
                     "Location unavailable"
                 } else {
@@ -547,7 +699,7 @@ impl Ui {
                 };
                 let dh = c.label(
                     R(x, 0, sz - 12, 1000),
-                    desc,
+                    &desc,
                     15,
                     DIM,
                     0,
@@ -564,7 +716,7 @@ impl Ui {
                 self.bar(c, m, area, 1, 201 + dh + ph);
                 let clip = c.clip(area);
                 let y = area.1 - m.y[1] as i32;
-                c.icon(R(x + 8, y + 6, 32, 32), &e.path);
+                c.app_icon(R(x + 8, y + 6, 32, 32), &e);
                 c.text(R(x + 48, y, sz - 60, 26), friendly(&e.name), 20, FG, 1);
                 c.text(
                     R(x + 48, y + 26, sz - 60, 19),
@@ -587,10 +739,10 @@ impl Ui {
                     FG,
                     0,
                 );
-                c.text(R(x, y + 128, sz - 12, 22), "What does it do?", 16, FG, 1);
+                c.text(R(x, y + 128, sz - 12, 22), "Usage and purpose", 16, FG, 1);
                 c.label(
                     R(x, y + 150, sz - 12, dh + 2),
-                    desc,
+                    &desc,
                     15,
                     DIM,
                     0,
@@ -640,9 +792,9 @@ impl Ui {
         }
     }
     fn search(&mut self, c: &mut Canvas, r: R) {
-        c.rect(r, 0x091220, LINE, 13);
+        c.rect(r, BG, LINE, 4);
         c.text(R(r.0 + 9, r.1, 56, r.3), "Search", 13, DIM, 0);
-        self.edit = R(r.0 + 65, r.1 + 11, r.2 - 75, 22);
+        self.edit = R(r.0 + 65, r.1 + (r.3 - 22) / 2, r.2 - 75, 22);
         self.hits.push((r, Action::Search))
     }
 
@@ -675,7 +827,7 @@ impl Ui {
                         }
                     ),
                     INKS[i],
-                    if i == k { 0x26344a } else { PANEL },
+                    if i == k { SELECTED } else { PANEL },
                     Action::Metric(i),
                 )
             }
@@ -701,8 +853,16 @@ impl Ui {
                     c,
                     R(w - 377 + i as i32 * 84, y + 20, 78, 38),
                     s,
-                    if i == 3 { color } else { FG },
-                    BTN,
+                    if i == 3 && m.chosen.is_none() {
+                        MINT
+                    } else {
+                        FG
+                    },
+                    if [60, 300, 3600, 0][i] == m.range {
+                        SELECTED
+                    } else {
+                        BTN
+                    },
                     Action::Range([60, 300, 3600, 0][i]),
                 )
             }
@@ -781,7 +941,19 @@ impl Ui {
             Some(idx),
         );
         self.hits.push((chart, Action::Pick(points.len())));
-        c.text(R(265,y+ht-47,width-86,30),&format!("{}    —    {}      ·      Last {} min available while running     ·     Click a point to inspect",points[0].time,points.last().unwrap().time,m.range/60),13,DIM,0);
+        let trend = dashboard::comparison(&points, k);
+        c.text(
+            R(218, y + ht - 47, width - 36, 32),
+            &format!(
+                "{} – {}    ·    {}    ·    Click to inspect",
+                points[0].time,
+                points.last().unwrap().time,
+                trend
+            ),
+            13,
+            DIM,
+            0,
+        );
         if perf {
             let f = &m.frame;
             let mut info = match k {
@@ -797,7 +969,7 @@ impl Ui {
                     mb(f.total),
                     mb((f.total as f64 * (1. - f.memory / 100.)) as u64)
                 ),
-                2 => "Busiest GPU engine    ·    Per-process usage is available in Apps".into(),
+                2 => format!("Busiest engine    ·    {}",m.telemetry.as_deref().unwrap_or("Checking GPU sensors…")),
                 3 => "Average disk active time across physical disks    ·    See Apps for process I/O".into(),
                 _ => format!(
                     "↓ {}    ↑ {}    ·    Active network interfaces    ·    Chart shows download speed",
@@ -884,7 +1056,7 @@ impl Ui {
                 .map(|r| {
                     format!(
                         "{} used the most measured CPU at this point.",
-                        friendly(&r.name)
+                        friendly(&r.app.name)
                     )
                 })
                 .unwrap_or("No measurable process activity.".into()),
@@ -898,8 +1070,8 @@ impl Ui {
         let clip = c.clip(area);
         for (i, e) in top.iter().enumerate() {
             let yy = area.1 + i as i32 * 38 - m.y[2] as i32;
-            c.icon(R(224, yy + 7, 24, 24), &e.path);
-            c.text(R(255, yy, 210, 38), friendly(&e.name), 14, FG, 0);
+            c.app_icon(R(224, yy + 7, 24, 24), &e.app);
+            c.text(R(255, yy, 210, 38), friendly(&e.app.name), 14, FG, 0);
             c.rect(
                 R(
                     465,
@@ -918,71 +1090,65 @@ impl Ui {
     fn settings(&mut self, c: &mut Canvas, m: &Model, w: i32, h: i32) {
         c.card(R(200, 76, w - 222, h - 96));
         let width = w - 270;
-        c.text(R(224, 96, width, 34), "Update speed", 20, FG, 1);
+        c.text(R(224, 88, width, 34), "Refresh interval", 17, FG, 1);
         for (i, n) in ["Fast   0.5 s", "Normal   1 s", "Slow   2 s", "Low   5 s"]
             .iter()
             .enumerate()
         {
             self.btn(
                 c,
-                R(224 + i as i32 * width / 4, 141, width / 4 - 8, 40),
+                R(224 + i as i32 * width / 4, 130, width / 4 - 8, 36),
                 n,
                 if m.rate == i { CYAN } else { FG },
-                if m.rate == i { 0x143e4f } else { BTN },
+                if m.rate == i { SELECTED } else { BTN },
                 Action::Rate(i),
             )
         }
-        c.text(R(224, 200, width, 36), "Start on", 18, FG, 1);
+        c.text(R(224, 178, width, 36), "Opening view", 17, FG, 1);
         for (i, n) in TITLES.iter().enumerate() {
             self.btn(
                 c,
                 R(
                     224 + (i % 6) as i32 * width / 6,
-                    244 + (i / 6) as i32 * 48,
+                    220 + (i / 6) as i32 * 42,
                     width / 6 - 8,
-                    40,
+                    36,
                 ),
                 n,
                 if m.default_page == i { CYAN } else { FG },
-                if m.default_page == i { 0x143e4f } else { BTN },
+                if m.default_page == i { SELECTED } else { BTN },
                 Action::DefaultPage(i),
             )
         }
-        self.btn(
+        c.fill(R(224, 315, width, 1), LINE);
+        self.checkbox(c, R(224, 326, 177, 38), "Always on top", m.top, Action::Top);
+        self.checkbox(
             c,
-            R(224, 364, 227, 40),
-            if m.top {
-                "Always on top   ·   On"
-            } else {
-                "Always on top   ·   Off"
-            },
-            PURPLE,
-            BTN,
-            Action::Top,
-        );
-        self.btn(
-            c,
-            R(463, 364, 216, 40),
-            "Windows Task Manager",
-            CYAN,
-            BTN,
-            Action::Open("Taskmgr.exe"),
-        );
-        self.btn(
-            c,
-            R(691, 364, (w - 730).min(279), 40),
-            if m.auto_net {
-                "App speeds at launch  ·  On"
-            } else {
-                "App speeds at launch  ·  Off"
-            },
-            MINT,
-            BTN,
+            R(414, 326, 275, 38),
+            "Show app speeds at launch",
+            m.auto_net,
             Action::AutoNet,
         );
         self.btn(
             c,
-            R(224, 421, 196, 40),
+            R(width, 326, 216, 38),
+            "Windows Task Manager",
+            FG,
+            BTN,
+            Action::Open("Taskmgr.exe"),
+        );
+        c.fill(R(224, 375, width, 1), LINE);
+        c.text(R(224, 383, width, 32), "Software updates", 17, FG, 1);
+        self.checkbox(
+            c,
+            R(224, 419, 224, 38),
+            "Check automatically",
+            m.auto_updates,
+            Action::AutoUpdates,
+        );
+        self.btn(
+            c,
+            R(458, 419, 178, 38),
             match &m.update {
                 updates::Status::Available(_) => "Install update…",
                 updates::Status::Checking => "Checking…",
@@ -993,27 +1159,37 @@ impl Ui {
             BTN,
             Action::Update,
         );
-        self.btn(
-            c,
-            R(432, 421, 212, 40),
-            if m.auto_updates {
-                "Auto-check  ·  On"
-            } else {
-                "Auto-check  ·  Off"
-            },
-            MINT,
-            BTN,
-            Action::AutoUpdates,
-        );
         c.label(
-            R(656, 421, width - 432, 46),
+            R(650, 425, width - 426, 42),
             &m.update.text(),
             14,
             DIM,
             0,
             DT_WORDBREAK,
         );
-        c.label(R(224,477,width,85),"Pulse checks GitHub for signed releases on launch and daily. You choose when to install. Save app totals in App history before restarting. Press Ctrl+F to search or Ctrl+1 through Ctrl+9 to change views.",14,DIM,0,DT_WORDBREAK);
+        c.label(R(224,470,width,56),"Pulse checks GitHub for signed updates at launch and once a day. You choose when to install. Save app totals in App history before restarting.",14,DIM,0,DT_WORDBREAK);
+        c.text(
+            R(224, 532, width, 30),
+            "Ctrl+F   Search        Ctrl+1 to Ctrl+9   Switch views",
+            13,
+            DIM,
+            0,
+        );
+    }
+    fn checkbox(&mut self, c: &mut Canvas, r: R, label: &str, checked: bool, action: Action) {
+        let box_rect = R(r.0 + 5, r.1 + (r.3 - 18) / 2, 18, 18);
+        let fill = if checked { CYAN } else { BG };
+        c.rect(
+            box_rect,
+            fill,
+            if self.hot(r) || checked { CYAN } else { DIM },
+            3,
+        );
+        if checked {
+            c.center(box_rect, "\u{e73e}", 13, BG, 2);
+        }
+        c.text(R(r.0 + 33, r.1, r.2 - 33, r.3), label, 14, FG, 0);
+        self.hits.push((r, action));
     }
     fn more(&mut self, c: &mut Canvas, m: &mut Model, w: i32, h: i32) {
         let width = w - 222;
@@ -1031,6 +1207,7 @@ impl Ui {
  match &m.links{
  None=>"Waiting for a network sample…",
  Some(v) if v.partial=>"Windows returned partial connection data. Some apps may be missing.",
+ _ if m.net_pending=>"Starting app speeds…",
  _ if m.network.is_some()=>"Live receive and send rates include local traffic. Select an app for details.",
  _=>"TCP connections and UDP ports can be idle. Enable speeds to measure actual traffic."
  }.into()
@@ -1168,7 +1345,9 @@ impl Ui {
             self.btn(
                 c,
                 R(w - 430, 95, 184, 39),
-                if m.network.is_some() {
+                if m.net_pending {
+                    "Starting…"
+                } else if m.network.is_some() {
                     "Stop network counts"
                 } else {
                     "Enable speeds"

@@ -42,8 +42,8 @@ struct State {
     created: u64,
     cpu: u64,
     bytes: u64,
-    name: Vec<u16>,
-    path: Vec<u16>,
+    name: String,
+    path: String,
 }
 #[derive(Default)]
 pub struct Engine {
@@ -189,8 +189,8 @@ impl Engine {
                         created,
                         cpu: ticks,
                         bytes,
-                        name,
-                        path: path_for(id, created),
+                        name: String::from_utf16_lossy(&name),
+                        path: String::from_utf16_lossy(&path_for(id, created)),
                     }
                 };
                 self.rows.push(Row {
@@ -207,8 +207,8 @@ impl Engine {
                     cpu,
                     io,
                     gpu: *self.counters.pid.get(&id).unwrap_or(&f64::NAN),
-                    name: String::from_utf16_lossy(&state.name),
-                    path: String::from_utf16_lossy(&state.path),
+                    name: state.name.clone(),
+                    path: state.path.clone(),
                 });
                 if self.next.insert(id, state).is_some() {
                     return None;

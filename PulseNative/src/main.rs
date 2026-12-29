@@ -2,6 +2,7 @@
 #![allow(clippy::too_many_arguments)]
 mod archive;
 mod counters;
+mod dashboard;
 mod devices;
 mod diagnostics;
 mod draw;
@@ -9,6 +10,7 @@ mod engine;
 mod meter;
 mod model;
 mod network;
+mod sensors;
 mod startup;
 mod system;
 #[cfg(test)]
@@ -45,16 +47,67 @@ fn cores() -> u32 {
         .map(|n| n.get() as u32)
         .unwrap_or(1)
 }
+const METER_READY: u32 = WM_APP + 8;
 const READY: u32 = WM_APP + 5;
 thread_local! {static APP:RefCell<Option<App>>=const{RefCell::new(None)};}
+type Reading = (
+    Option<Frame>,
+    devices::Readings,
+    Option<network::Snapshot>,
+    Option<String>,
+);
+thread_local! {static RESTORE:std::cell::Cell<Option<WINDOWPLACEMENT>>=const{std::cell::Cell::new(None)};}
+fn toggle_compact(h: HWND) {
+    unsafe {
+        let saved = RESTORE.get();
+        let entering = saved.is_none();
+        let mut placement = WINDOWPLACEMENT {
+            length: size_of::<WINDOWPLACEMENT>() as u32,
+            ..zeroed()
+        };
+        if entering && GetWindowPlacement(h, &mut placement) == 0 {
+            return;
+        }
+        RESTORE.set(if entering { Some(placement) } else { None });
+        APP.with_borrow_mut(|slot| {
+            if let Some(a) = slot.as_mut() {
+                a.m.compact = entering;
+                a.ui.focus = None;
+                a.ui.hover = None;
+            }
+        });
+        SetFocus(h);
+        if let Some(old) = saved {
+            SetWindowPlacement(h, &old);
+        } else {
+            if IsZoomed(h) != 0 {
+                ShowWindow(h, SW_RESTORE);
+            }
+            let dpi = GetDpiForWindow(h) as i32;
+            SetWindowPos(
+                h,
+                null_mut(),
+                0,
+                0,
+                415 * dpi / 96,
+                320 * dpi / 96,
+                SWP_NOMOVE | SWP_NOZORDER,
+            );
+        }
+        invalidate(h);
+    }
+}
 struct App {
     m: Model,
     ui: Ui,
     res: Resources,
     edit: HWND,
+    edit_layout: Option<(R, u32)>,
+    meter_rx: Option<mpsc::Receiver<Result<meter::Meter, u32>>>,
+    resizing: Option<(usize, usize, i32, i32, dashboard::Layout)>,
     drag: Option<(usize, i32, i32)>,
-    rx: mpsc::Receiver<(Option<Frame>, devices::Readings, Option<network::Snapshot>)>,
-    tx: mpsc::SyncSender<(bool, bool)>,
+    rx: mpsc::Receiver<Reading>,
+    tx: mpsc::SyncSender<(bool, bool, bool)>,
     busy: bool,
     since: Instant,
     count: usize,
@@ -144,6 +197,14 @@ fn run_action(hwnd: HWND, action: Action) {
     unsafe {
         let mut message = None;
         match &action {
+            Action::Compact => {
+                toggle_compact(hwnd);
+                return;
+            }
+            Action::Columns => {
+                columns(hwnd);
+                return;
+            }
             Action::Update => {
                 update(hwnd, false);
                 return;
@@ -158,6 +219,9 @@ fn run_action(hwnd: HWND, action: Action) {
                 return;
             }
             Action::Network => {
+                if APP.with_borrow(|a| a.as_ref().is_some_and(|a| a.m.net_pending)) {
+                    return;
+                }
                 let active = APP.with_borrow(|a| a.as_ref().unwrap().m.network.is_some());
                 let trace = if active {
                     None
@@ -183,7 +247,7 @@ fn run_action(hwnd: HWND, action: Action) {
                     m.net_ready = false;
                     m.speeds.clear();
                     if m.network.is_none() && m.sort == 5 {
-                        m.sort = 1;
+                        m.sort = if m.layout.widths[1] != 0 { 1 } else { 0 };
                     }
                     if m.page == 10 {
                         m.descending = true;
@@ -398,6 +462,73 @@ fn run_action(hwnd: HWND, action: Action) {
         }
     }
 }
+fn columns(h: HWND) {
+    let Some(layout) = APP.with_borrow(|s| s.as_ref().map(|a| a.m.layout)) else {
+        return;
+    };
+    unsafe {
+        let p = CreatePopupMenu();
+        if p.is_null() {
+            return;
+        }
+        let mut pt = zeroed();
+        GetCursorPos(&mut pt);
+        for (i, label) in dashboard::HEADERS.iter().enumerate().skip(1) {
+            let flags = if layout.widths[i] == 0 {
+                0
+            } else {
+                MF_CHECKED
+                    | if layout.widths[1..].iter().filter(|v| **v > 0).count() == 1 {
+                        MF_GRAYED
+                    } else {
+                        0
+                    }
+            };
+            AppendMenuW(p, flags, i, wide(label).as_ptr());
+        }
+        AppendMenuW(p, MF_SEPARATOR, 0, null());
+        for (id, label, on) in [
+            (6, "Group related processes", layout.grouped),
+            (7, "Resource heatmap", layout.heat),
+            (8, "Reset columns", false),
+        ] {
+            AppendMenuW(p, if on { MF_CHECKED } else { 0 }, id, wide(label).as_ptr());
+        }
+        let choice =
+            TrackPopupMenu(p, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, null()) as usize;
+        DestroyMenu(p);
+        APP.with_borrow_mut(|slot| {
+            let Some(a) = slot.as_mut() else { return };
+            let m = &mut a.m;
+            match choice {
+                1..=5 => {
+                    let w = &mut m.layout.widths[choice];
+                    *w = if *w == 0 {
+                        layout.widths.iter().sum::<i32>() / 5 + 1
+                    } else {
+                        0
+                    }
+                }
+                6 => {
+                    m.layout.grouped = !layout.grouped;
+                    m.tree = false;
+                    m.expanded.clear()
+                }
+                7 => m.layout.heat = !layout.heat,
+                8 => m.layout.widths = dashboard::Layout::default().widths,
+                _ => return,
+            }
+            if m.layout.widths[m.sort] == 0 {
+                m.sort = 0;
+                m.reverse = true
+            }
+            m.layout.save();
+            m.y[0] = 0;
+            a.ui.focus = None;
+        });
+        invalidate(h);
+    }
+}
 fn menu(h: HWND, k: Key) {
     let item = APP.with_borrow(|s| {
         s.as_ref()?
@@ -467,18 +598,8 @@ impl App {
                     m.navigate(3);
                     m.detailed = true;
                 } else {
-                    if (m.auto_net || flag("--network-rates")) && !flag("--no-network") {
-                        match meter::Meter::start(h) {
-                            Ok(t) => m.network = Some(t),
-                            Err(e) if flag("--check-network") => {
-                                SetWindowTextW(
-                                    h,
-                                    wide(&format!("Pulse · Network error {e}")).as_ptr(),
-                                );
-                            }
-                            Err(_) => {}
-                        }
-                    }
+                    m.net_pending =
+                        (m.auto_net || flag("--network-rates")) && !flag("--no-network");
                     if flag("--network") || flag("--network-rates") || m.page == 10 {
                         m.navigate(10);
                     }
@@ -498,14 +619,25 @@ impl App {
                 GetModuleHandleW(null()),
                 null(),
             );
-            let (tx, worker) = mpsc::sync_channel::<(bool, bool)>(1);
+            let (tx, worker) = mpsc::sync_channel::<(bool, bool, bool)>(1);
             let (sender, rx) = mpsc::channel();
             let handle = h as usize;
             std::thread::spawn(move || {
                 let mut engine = Engine::default();
                 let count = cores();
                 let mut metrics: Option<devices::Query> = None;
-                while let Ok((active, net)) = worker.recv() {
+                let mut sensor = None;
+                while let Ok((active, net, gpu)) = worker.recv() {
+                    let telemetry = if gpu {
+                        let monitor = sensor.get_or_insert_with(sensors::Monitor::open);
+                        Some(monitor.as_ref().map_or_else(
+                            || "GPU sensors unavailable".to_string(),
+                            sensors::Monitor::read,
+                        ))
+                    } else {
+                        sensor = None;
+                        None
+                    };
                     let sample = engine.sample(count);
                     let detail = if active {
                         metrics.get_or_insert_with(Default::default).read()
@@ -514,7 +646,7 @@ impl App {
                         vec![]
                     };
                     if sender
-                        .send((sample, detail, net.then(network::Snapshot::read)))
+                        .send((sample, detail, net.then(network::Snapshot::read), telemetry))
                         .is_err()
                     {
                         break;
@@ -532,6 +664,9 @@ impl App {
                 ui: Ui::default(),
                 res: Resources::default(),
                 edit,
+                edit_layout: None,
+                meter_rx: None,
+                resizing: None,
                 drag: None,
                 rx,
                 tx,
@@ -566,7 +701,9 @@ impl App {
                     (r.bottom as f64 / scale).round() as i32,
                     cores(),
                 );
-                if self.ui.edit.2 > 0 {
+                let layout = (self.ui.edit, GetDpiForWindow(h));
+                if self.ui.edit.2 > 0 && self.edit_layout != Some(layout) {
+                    self.edit_layout = Some(layout);
                     let t = c.raw(self.ui.edit);
                     SendMessageW(self.edit, WM_SETFONT, c.res.font(14, 0) as usize, 0);
                     SetWindowPos(
@@ -578,7 +715,7 @@ impl App {
                         t.bottom - t.top,
                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
                     );
-                } else {
+                } else if self.ui.edit.2 <= 0 && self.edit_layout.take().is_some() {
                     ShowWindow(self.edit, SW_HIDE);
                 }
                 BitBlt(screen, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
@@ -615,17 +752,44 @@ impl App {
                             .try_send((
                                 self.m.page == 3,
                                 self.m.page == 10 || self.m.page == 3 && self.m.metric == 4,
+                                self.m.page == 3 && self.m.metric == 2,
                             ))
                             .is_ok()
                     }
                 }
+                METER_READY => {
+                    self.m.net_pending = false;
+                    let result = self
+                        .meter_rx
+                        .take()
+                        .and_then(|rx| rx.try_recv().ok())
+                        .unwrap_or(Err(ERROR_GEN_FAILURE));
+                    match result {
+                        Ok(t) => {
+                            self.m.network = Some(t);
+                            if self.m.page == 10 {
+                                self.m.list_sort = 7;
+                                self.m.descending = true;
+                            }
+                            if self.verify_network {
+                                std::thread::spawn(meter::loopback_check);
+                            }
+                        }
+                        Err(e) if self.verify_network => {
+                            SetWindowTextW(h, wide(&format!("Pulse · Network error {e}")).as_ptr());
+                        }
+                        Err(_) => {}
+                    }
+                    invalidate(h);
+                }
                 READY => {
                     self.busy = false;
-                    if let Ok((data, detail, links)) = self.rx.try_recv()
+                    if let Ok((data, detail, links, telemetry)) = self.rx.try_recv()
                         && !self.m.paused
                     {
                         if let Some(f) = data {
                             self.m.links = links;
+                            self.m.telemetry = telemetry;
                             if self.m.page == 3 {
                                 self.m.charts.add(detail, &f);
                             }
@@ -636,11 +800,9 @@ impl App {
                                 cores(),
                             );
                             self.count += 1;
-                            if self.verify_network && self.m.network.is_some() {
-                                if self.count == 1 {
-                                    std::thread::spawn(meter::loopback_check);
-                                }
-                                if self.m.frame.rows.iter().any(|r| {
+                            if self.verify_network
+                                && self.m.network.is_some()
+                                && self.m.frame.rows.iter().any(|r| {
                                     r.id == std::process::id()
                                         && self
                                             .m
@@ -654,15 +816,15 @@ impl App {
                                             .and_then(|u| u.bytes)
                                             .unwrap_or_default()
                                             >= 240000
-                                }) && self
+                                })
+                                && self
                                     .ui
                                     .hits
                                     .iter()
                                     .any(|(_, a)| matches!(a, Action::Sort(5)))
-                                {
-                                    SetWindowTextW(h, w!("Pulse · Network verified"));
-                                    self.verify_network = false;
-                                }
+                            {
+                                SetWindowTextW(h, w!("Pulse · Network verified"));
+                                self.verify_network = false;
                             }
                         } else {
                             self.m.error = true
@@ -710,7 +872,12 @@ impl App {
                     invalidate(h)
                 }
                 WM_MOUSEMOVE => {
-                    if let Some((id, offset, extent)) = self.drag {
+                    if let Some((i, j, width, start, original)) = self.resizing {
+                        self.m.layout = original;
+                        self.m.layout.resize(i, j, x - start, width);
+                        SetCursor(LoadCursorW(null_mut(), IDC_SIZEWE));
+                        invalidate(h)
+                    } else if let Some((id, offset, extent)) = self.drag {
                         self.m.y[id] = (((y - offset).max(0) as usize * self.m.limit[id])
                             / extent.max(1) as usize)
                             .min(self.m.limit[id]);
@@ -729,7 +896,9 @@ impl App {
                             dwHoverTime: 0,
                         };
                         TrackMouseEvent(&mut track);
-                        if next.is_some() {
+                        if next.is_some_and(|i| matches!(self.ui.hits[i].1, Action::Resize(..))) {
+                            SetCursor(LoadCursorW(null_mut(), IDC_SIZEWE));
+                        } else if next.is_some() {
                             SetCursor(LoadCursorW(null_mut(), IDC_HAND));
                         }
                     }
@@ -739,6 +908,12 @@ impl App {
                     invalidate(h)
                 }
                 WM_LBUTTONUP | WM_CAPTURECHANGED => {
+                    if self.resizing.take().is_some() {
+                        self.m.layout.save();
+                        if msg == WM_LBUTTONUP {
+                            ReleaseCapture();
+                        }
+                    }
                     if self.drag.take().is_some() {
                         ReleaseCapture();
                     }
@@ -749,6 +924,11 @@ impl App {
                     if let Some(i) = self.ui.hit(x, y) {
                         let (r, mut command) = self.ui.hits[i].clone();
                         match command {
+                            Action::Resize(i, j, width) if msg == WM_LBUTTONDOWN => {
+                                self.resizing = Some((i, j, width, x, self.m.layout));
+                                SetCapture(h);
+                                return Some(0);
+                            }
                             Action::Scroll(id) => {
                                 if let Some(&(bar, _, dy, len)) =
                                     self.ui.bars.iter().find(|b| b.1 == id)
@@ -780,8 +960,12 @@ impl App {
                 WM_KEYDOWN => {
                     let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
                     match wp as u16 {
+                        0x4D if ctrl => *act = Some(Action::Compact),
+                        VK_ESCAPE if self.m.compact => *act = Some(Action::Compact),
                         0x46 if ctrl && self.ui.edit.2 > 0 => *act = Some(Action::Search),
-                        0x31..=0x39 if ctrl => *act = Some(Action::Page(wp - 0x31)),
+                        0x31..=0x39 if ctrl && !self.m.compact => {
+                            *act = Some(Action::Page(wp - 0x31))
+                        }
                         VK_F5 => *act = Some(Action::Refresh),
                         VK_ESCAPE => {
                             self.ui.focus = None;
@@ -808,9 +992,16 @@ impl App {
                                 .filter(|a| !matches!(a, Action::Pick(_)))
                         }
                         VK_UP | VK_DOWN | VK_NEXT | VK_PRIOR | VK_HOME | VK_END => {
+                            let step = if self.m.page == 0 {
+                                view::TOP_HEIGHT
+                            } else if self.m.page == 1 {
+                                view::ROW_HEIGHT
+                            } else {
+                                55
+                            };
                             let n = match wp as u16 {
-                                VK_UP => -55,
-                                VK_DOWN => 55,
+                                VK_UP => -step,
+                                VK_DOWN => step,
                                 VK_NEXT => 400,
                                 VK_PRIOR => -400,
                                 VK_HOME => -10000000,
@@ -860,8 +1051,8 @@ unsafe extern "system" fn wnd(h: HWND, msg: u32, wp: usize, lp: isize) -> isize 
             WM_GETMINMAXINFO => {
                 let dpi = GetDpiForWindow(h).max(96) as i32;
                 (*(lp as *mut MINMAXINFO)).ptMinTrackSize = POINT {
-                    x: 1010 * dpi / 96,
-                    y: 650 * dpi / 96,
+                    x: if RESTORE.get().is_some() { 360 } else { 1010 } * dpi / 96,
+                    y: if RESTORE.get().is_some() { 300 } else { 650 } * dpi / 96,
                 };
                 return 0;
             }
@@ -880,8 +1071,8 @@ unsafe extern "system" fn wnd(h: HWND, msg: u32, wp: usize, lp: isize) -> isize 
             }
             WM_CTLCOLOREDIT => {
                 SetTextColor(wp as HDC, rgb(FG));
-                SetBkColor(wp as HDC, rgb(0x091220));
-                SetDCBrushColor(wp as HDC, rgb(0x091220));
+                SetBkColor(wp as HDC, rgb(BG));
+                SetDCBrushColor(wp as HDC, rgb(BG));
                 return GetStockObject(DC_BRUSH) as isize;
             }
             _ => {}
@@ -896,6 +1087,11 @@ unsafe extern "system" fn wnd(h: HWND, msg: u32, wp: usize, lp: isize) -> isize 
         if let Some(act) = action {
             if msg == WM_RBUTTONUP {
                 match act {
+                    Action::Sort(_) | Action::Resize(..)
+                        if APP.with_borrow(|s| s.as_ref().is_some_and(|a| a.m.page <= 1)) =>
+                    {
+                        columns(h)
+                    }
                     Action::Select(k) => menu(h, k),
                     Action::Session(id) => system::user_menu(h, id),
                     Action::Startup(row) => run_action(h, Action::Startup(row)),
@@ -934,7 +1130,10 @@ fn main() {
         let token = draw::init();
         let com = windows_sys::Win32::System::Com::CoInitializeEx(null(), 2);
         let inst = GetModuleHandleW(null());
+        let large = pulse_icon(32);
+        let small = pulse_icon(16);
         let cls = WNDCLASSW {
+            hIcon: large,
             lpfnWndProc: Some(wnd),
             hInstance: inst,
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
@@ -964,6 +1163,7 @@ fn main() {
         if h.is_null() {
             std::process::exit(1)
         }
+        SendMessageW(h, WM_SETICON, ICON_SMALL as usize, small as isize);
         DwmSetWindowAttribute(h, 20, (&1i32 as *const i32).cast(), 4);
         let app = App::create(h, smoke);
         APP.with_borrow_mut(|s| *s = Some(app));
@@ -979,6 +1179,23 @@ fn main() {
             );
         } else {
             ShowWindow(h, SW_SHOWNORMAL);
+            // Paint before any permission request. Keep the UI and sampler responsive during UAC.
+            UpdateWindow(h);
+            if APP.with_borrow(|a| a.as_ref().is_some_and(|a| a.m.net_pending)) {
+                let (tx, rx) = mpsc::channel();
+                APP.with_borrow_mut(|a| a.as_mut().unwrap().meter_rx = Some(rx));
+                let hwnd = h as usize;
+                std::thread::spawn(move || {
+                    let com = windows_sys::Win32::System::Com::CoInitializeEx(null(), 2);
+                    let result = meter::Meter::start(hwnd as HWND);
+                    if com >= 0 {
+                        windows_sys::Win32::System::Com::CoUninitialize();
+                    }
+                    if tx.send(result).is_ok() {
+                        PostMessageW(hwnd as HWND, METER_READY, 0, 0);
+                    }
+                });
+            }
             if !std::env::args().any(|a| {
                 matches!(
                     a.as_str(),
@@ -1001,6 +1218,9 @@ fn main() {
             DispatchMessageW(&msg);
         }
         APP.with_borrow_mut(|s| *s = None);
+        UnregisterClassW(cls.lpszClassName, inst);
+        DestroyIcon(large);
+        DestroyIcon(small);
         draw::shutdown(token);
         if com >= 0 {
             windows_sys::Win32::System::Com::CoUninitialize()

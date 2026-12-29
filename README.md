@@ -8,7 +8,7 @@ A lightweight Windows x64 task manager written in Rust. Pulse shows per-process 
 
 Download the setup executable from Releases. The installer runs for your Windows account and offers a desktop shortcut. Windows Task Manager stays available. The installer does not have a Windows Authenticode certificate.
 
-Windows may ask you to approve a separate counter helper when Pulse starts. It measures bytes per process and exits with Pulse. Declining the prompt leaves the other monitoring features available. To stop the startup prompt, disable **App speeds at launch** in Settings.
+Windows may ask you to approve a separate counter helper when Pulse starts. It measures bytes per process and exits with Pulse. Declining the prompt leaves the other monitoring features available. To stop the startup prompt, disable **Show app speeds at launch** in Settings.
 
 ## Updates
 

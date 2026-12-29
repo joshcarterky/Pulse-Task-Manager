@@ -1,16 +1,19 @@
 use super::*;
 use windows_sys::Win32::Graphics::GdiPlus as gp;
 use windows_sys::Win32::UI::Shell::{SHDefExtractIconW, SHFILEINFOW, SHGFI_ICON, SHGetFileInfoW};
-pub const FG: u32 = 0xf4f6ff;
-pub const DIM: u32 = 0xb0bcd1;
-pub const BG: u32 = 0x080f1d;
-pub const PANEL: u32 = 0x101929;
-pub const LINE: u32 = 0x26344a;
-pub const CYAN: u32 = 0x33e1f4;
-pub const PURPLE: u32 = 0xbf9aff;
-pub const MINT: u32 = 0x54eabb;
-pub const ORANGE: u32 = 0xffa553;
-pub const BTN: u32 = 0x1a263a;
+pub const FG: u32 = 0xedf1f4;
+pub const DIM: u32 = 0xabb5bf;
+pub const BG: u32 = 0x121518;
+pub const PANEL: u32 = 0x1b1f23;
+pub const LINE: u32 = 0x33393f;
+pub const CYAN: u32 = 0x79c6fa;
+pub const PURPLE: u32 = 0xb1aaed;
+pub const MINT: u32 = 0x77d4b0;
+pub const ORANGE: u32 = 0xeeb474;
+pub const BTN: u32 = 0x2a3036;
+pub const SIDE: u32 = 0x181b1e;
+pub const HOVER: u32 = 0x303941;
+pub const SELECTED: u32 = 0x233b4c;
 pub fn rgb(c: u32) -> u32 {
     (c & 255) << 16 | c & 65280 | c >> 16
 }
@@ -160,7 +163,17 @@ impl Canvas<'_> {
         self.rect(r, color, color, 0)
     }
     pub fn card(&self, r: R) {
-        self.rect(r, PANEL, LINE, 13)
+        self.rect(r, PANEL, LINE, 5)
+    }
+    pub fn right(&mut self, r: R, s: &str, size: i32, color: u32, kind: u8) {
+        self.label(
+            r,
+            s,
+            size,
+            color,
+            kind,
+            DT_SINGLELINE | DT_RIGHT | DT_VCENTER | DT_END_ELLIPSIS,
+        );
     }
     pub fn text(&mut self, r: R, s: &str, size: i32, c: u32, k: u8) {
         self.label(
@@ -263,7 +276,7 @@ impl Canvas<'_> {
             let mut grad = null_mut();
             gp::GdipCreatePen1(
                 0xff000000 | c,
-                if grid { 2.8 } else { 2.0 } * self.res.scale as f32,
+                if grid { 2.0 } else { 1.6 } * self.res.scale as f32,
                 gp::UnitPixel,
                 &mut pen,
             );
@@ -271,7 +284,7 @@ impl Canvas<'_> {
             gp::GdipCreateLineBrushI(
                 &p(x, y),
                 &p(x, y + h),
-                0x59000000 | c,
+                0x30000000 | c,
                 c,
                 gp::WrapModeTile,
                 &mut grad,
@@ -349,5 +362,49 @@ fn dpi_icons() {
             DeleteObject(info.hbmColor);
             assert_eq!((bm.bmWidth, bm.bmHeight), (size, size));
         }
+    }
+}
+
+// Match the five-bar sidebar mark at both title-bar and task-switcher sizes.
+pub fn pulse_icon(size: i32) -> HICON {
+    let mut pixels = Vec::new();
+    for y in 0..size {
+        for x in 0..size {
+            let u = (x * 32 + 16) / size;
+            let dy = ((y * 32 + 16) / size - 16).abs();
+            let lit = [5, 10, 15, 20, 25]
+                .iter()
+                .zip([4, 8, 12, 6, 9])
+                .any(|(&mid, height)| (u - mid).abs() < 2 && dy < height);
+            pixels.push(if lit { 0xff79c6fau32 } else { 0xff152332 });
+        }
+    }
+    let mask = vec![0u8; (size * size) as usize];
+    unsafe {
+        CreateIcon(
+            null_mut(),
+            size,
+            size,
+            1,
+            32,
+            mask.as_ptr(),
+            pixels.as_ptr().cast(),
+        )
+    }
+}
+impl Canvas<'_> {
+    pub fn app_icon(&mut self, r: R, e: &Row) {
+        if !e.path.is_empty() {
+            self.icon(r, &e.path);
+            return;
+        }
+        let initial = friendly(&e.name)
+            .chars()
+            .next()
+            .unwrap_or('?')
+            .to_ascii_uppercase();
+        let ink = [CYAN, MINT, PURPLE, ORANGE][initial as usize % 4];
+        self.rect(r, BTN, LINE, 3);
+        self.center(r, &initial.to_string(), (r.2 * 2 / 3).max(11), ink, 1);
     }
 }
