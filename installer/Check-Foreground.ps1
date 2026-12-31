@@ -16,6 +16,12 @@ try {
     $first=Start-Process $setup -ArgumentList "/VERYSILENT $argsForTest" -Environment $envForTest -PassThru -Wait
     if($first.ExitCode -ne 0){throw 'Test setup failed'}
     $update=Start-Process $setup -ArgumentList "/SILENT /PULSEUPDATE=1 $argsForTest" -Environment $envForTest -PassThru
+    # Mirror the activation hand-off in updates.rs for this setup process only.
+    if(-not ('PulseTest.PulseSetupFocus' -as [type])){
+        Add-Type -Name PulseSetupFocus -Namespace PulseTest -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(uint pid);'
+    }
+    $allowed=[PulseTest.PulseSetupFocus]::AllowSetForegroundWindow($update.Id)
+    if(!$allowed){Write-Warning "Windows declined activation permission from the test host."}
     if(!$update.WaitForExit(30000) -or $update.ExitCode -ne 0){throw 'Test update failed'}
     $deadline=[datetime]::UtcNow.AddSeconds(10)
     do {
@@ -34,6 +40,13 @@ try {
         cargo test --release --locked --bin pulse_native -- --exact tests::update_foreground --ignored | Tee-Object -Variable result
         if(!($result -match 'test tests::update_foreground ... ok')){throw 'Foreground test did not run'}
     } finally { Pop-Location; $env:PULSE_FOREGROUND_TEST_PID=$previous }
+    $second=Start-Process "$dir/Pulse.exe" -ArgumentList '--pulse-desktop' -Environment $envForTest -PassThru
+    if(!$second.WaitForExit(5000) -or $second.ExitCode -ne 0 -or $app.HasExited){
+        if(!$second.HasExited){$null=$second.CloseMainWindow()}
+        throw 'Desktop menu failed to reuse the existing Pulse window'
+    }
+    'Desktop menu activation reused the installed window'
+
 } finally {
     if($app -and $app.Path -eq "$dir\Pulse.exe"){
         $null=$app.CloseMainWindow()

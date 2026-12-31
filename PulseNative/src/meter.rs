@@ -24,7 +24,7 @@ fn pipe_name(pid: u32) -> String {
 fn problem() -> u32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(1) as u32
 }
-fn same_executable(pid: u32) -> bool {
+pub(crate) fn same_executable(pid: u32) -> bool {
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if handle.is_null() {

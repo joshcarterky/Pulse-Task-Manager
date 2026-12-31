@@ -7,6 +7,7 @@ mod devices;
 mod diagnostics;
 mod draw;
 mod engine;
+mod integration;
 mod meter;
 mod model;
 mod network;
@@ -222,21 +223,22 @@ fn run_action(hwnd: HWND, action: Action) {
     unsafe {
         let mut message = None;
         match &action {
-            Action::Shortcut => {
-                let enabled = shortcut::enabled();
-                if !enabled && APP.with_borrow(|s| s.as_ref().is_some_and(|a| a.m.monitor_only)) {
-                    system::warning(
-                        hwnd,
-                        "Turn off Monitor only before enabling a sign-in shortcut.",
-                    );
-                } else if (enabled
-                    || system::confirm(
-                        hwnd,
-                        "Open Pulse with Ctrl+Shift+Esc?\n\nA small helper will run at sign-in and stay active when Pulse closes. It checks for this shortcut locally without saving or sending keys. Turn this off to restore the Windows shortcut.",
-                    ))
-                    && let Err(reason) = shortcut::change(!enabled)
-                {
-                    system::warning(hwnd, reason);
+            Action::Shortcut(_) | Action::DesktopMenu(_) | Action::RestoreWindows => {
+                let result = match action {
+                    Action::Shortcut(true)
+                        if !system::confirm(
+                            hwnd,
+                            "Open Pulse with Ctrl+Shift+Esc?\n\nA helper will start at sign-in and stay active after Pulse closes. It checks for this shortcut locally without saving or sending keys.",
+                        ) =>
+                    {
+                        return;
+                    }
+                    Action::Shortcut(on) => shortcut::change(on),
+                    Action::DesktopMenu(on) => integration::set_desktop(on),
+                    _ => integration::restore(),
+                };
+                if let Err(reason) = result {
+                    system::warning(hwnd, reason)
                 }
                 invalidate(hwnd);
                 return;
@@ -370,6 +372,10 @@ fn run_action(hwnd: HWND, action: Action) {
                 Action::FilterPid(page, pid) => {
                     m.navigate(page);
                     m.pid_filter = Some(pid);
+                    a.ui.focus = None;
+                }
+                Action::Integration => {
+                    m.integration = true;
                     a.ui.focus = None;
                 }
                 Action::Page(i) => {
@@ -635,7 +641,10 @@ impl App {
                 } else {
                     m.net_pending =
                         (m.auto_net || flag("--network-rates")) && !flag("--no-network");
-                    if flag("--network") || flag("--network-rates") || m.page == 10 {
+                    if flag("--windows-integration") {
+                        m.navigate(9);
+                        m.integration = true;
+                    } else if flag("--network") || flag("--network-rates") || m.page == 10 {
                         m.navigate(10);
                     }
                 }
@@ -1196,6 +1205,11 @@ fn main() {
         std::process::exit(1)
     }
 
+    if std::env::args().nth(1).as_deref() == Some("--pulse-desktop")
+        && shortcut::activate_existing()
+    {
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--pulse-shortcut") {
         std::process::exit(shortcut::listen());
     }
@@ -1273,7 +1287,10 @@ fn main() {
             );
         } else {
             ShowWindow(h, SW_SHOWNORMAL);
-            if std::env::args().nth(1).as_deref() == Some("--after-update") {
+            if matches!(
+                std::env::args().nth(1).as_deref(),
+                Some("--after-update" | "--pulse-desktop")
+            ) {
                 activate_after_update(h);
             }
             // Automatic tracking never requests elevation.

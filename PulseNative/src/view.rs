@@ -1095,6 +1095,10 @@ impl Ui {
     fn settings(&mut self, c: &mut Canvas, m: &Model, w: i32, h: i32) {
         c.card(R(200, 76, w - 222, h - 96));
         let width = w - 270;
+        if m.integration {
+            self.windows_integration(c, width);
+            return;
+        }
         c.text(R(224, 88, width, 34), "Refresh interval", 17, FG, 1);
         for (i, n) in ["Fast   0.5 s", "Normal   1 s", "Slow   2 s", "Low   5 s"]
             .iter()
@@ -1189,16 +1193,17 @@ impl Ui {
             0,
             DT_WORDBREAK,
         );
-        self.checkbox(
+        self.btn(
             c,
-            R(224, 562, 296, 34),
-            "Open Pulse with Ctrl+Shift+Esc",
-            crate::shortcut::enabled(),
-            Action::Shortcut,
+            R(224, 562, 225, 34),
+            "Windows Integration…",
+            CYAN,
+            BTN,
+            Action::Integration,
         );
         c.text(
-            R(524, 562, width - 300, 34),
-            "Off restores Windows Task Manager.",
+            R(466, 562, width - 242, 34),
+            "Ctrl+Shift+Esc, desktop menu and restore options",
             13,
             DIM,
             0,
@@ -1212,6 +1217,111 @@ impl Ui {
                 0,
             );
         }
+    }
+    fn windows_integration(&mut self, c: &mut Canvas, width: i32) {
+        let right = 224 + width;
+        c.text(
+            R(224, 94, width - 186, 36),
+            "Windows Integration",
+            21,
+            FG,
+            1,
+        );
+        self.btn(
+            c,
+            R(right - 164, 94, 164, 34),
+            "Back to Settings",
+            FG,
+            BTN,
+            Action::Page(9),
+        );
+        c.text(
+            R(224, 138, width, 28),
+            "Only your Windows account is affected. Windows Task Manager stays installed.",
+            14,
+            DIM,
+            0,
+        );
+        c.fill(R(224, 183, width, 1), LINE);
+        c.text(R(224, 195, width, 30), "Ctrl+Shift+Esc", 17, FG, 1);
+        let status = shortcut::status();
+        let (msg, color) = match status {
+            Ok((true, true)) => ("Pulse helper running", MINT),
+            Ok((false, false)) => ("Windows shortcut", DIM),
+            Ok((true, false)) => ("Helper stopped. Select Pulse to restart.", ORANGE),
+            Ok((false, true)) => ("Helper still running. Select Windows to stop.", ORANGE),
+            Err(_) => ("Check for another Pulse installation.", ORANGE),
+        };
+        c.text(R(224, 235, width - 366, 38), msg, 14, color, 0);
+        for (i, name) in ["Windows", "Pulse"].iter().enumerate() {
+            let on = i == 1;
+            let selected = status == Ok((on, on));
+            self.btn(
+                c,
+                R(right - 350 + 180 * i as i32, 235, 170, 38),
+                name,
+                if selected { CYAN } else { FG },
+                if selected { SELECTED } else { BTN },
+                Action::Shortcut(on),
+            );
+        }
+        c.label(R(224,283,width,45),"Choosing Pulse starts a helper at sign-in. It works when Pulse is closed and never saves or sends keystrokes.",14,DIM,0,DT_WORDBREAK);
+        c.fill(R(224, 334, width, 1), LINE);
+        c.text(
+            R(224, 347, width, 30),
+            "Desktop right-click menu",
+            17,
+            FG,
+            1,
+        );
+        match integration::desktop() {
+            Ok(on) => self.checkbox(
+                c,
+                R(224, 383, width, 36),
+                "Show Pulse Task Manager on the desktop menu",
+                on,
+                Action::DesktopMenu(!on),
+            ),
+            Err(_) => c.text(
+                R(224, 383, width, 36),
+                "Menu unavailable. Check for an existing entry from another installation.",
+                14,
+                ORANGE,
+                0,
+            ),
+        }
+        c.text(
+            R(224, 420, width, 30),
+            "Right-click empty desktop space. On Windows 11, choose Show more options.",
+            14,
+            DIM,
+            0,
+        );
+        c.fill(R(224, 465, width, 1), LINE);
+        c.text(
+            R(224, 478, width, 30),
+            "The taskbar menu and Ctrl+Alt+Delete still open Windows Task Manager.",
+            14,
+            DIM,
+            0,
+        );
+        self.btn(
+            c,
+            R(224, 520, 250, 38),
+            "Open Windows Task Manager",
+            FG,
+            BTN,
+            Action::Open("Taskmgr.exe"),
+        );
+        self.btn(
+            c,
+            R(right - 236, 520, 236, 38),
+            "Restore Windows defaults",
+            FG,
+            BTN,
+            Action::RestoreWindows,
+        );
+        c.text(R(224,565,width,26),"Restore stops the helper and removes both Pulse integrations. Other settings stay as they are.",13,DIM,0);
     }
     fn checkbox(&mut self, c: &mut Canvas, r: R, label: &str, checked: bool, action: Action) {
         let box_rect = R(r.0 + 5, r.1 + (r.3 - 18) / 2, 18, 18);

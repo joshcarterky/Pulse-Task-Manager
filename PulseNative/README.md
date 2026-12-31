@@ -76,8 +76,10 @@ For the older comparison, run Compare.ps1 in PowerShell 7.4 or later with Python
 
 Pulse does not duplicate all Windows commands, counters, protected process access, packaged startup entries or historical system accounting. Windows Task Manager remains available. The Windows snapshot layout and startup log format can change. Live startup writes, service actions, user session changes, long sessions, physical multi-monitor transitions, accessibility, other Windows builds and independent review remain unverified.
 
-## Ctrl+Shift+Esc
+## Windows Integration
 
-In Settings, select **Open Pulse with Ctrl+Shift+Esc** and confirm. Clear it to restore Windows Task Manager immediately. The option starts off. It uses a per-user sign-in helper and requires no administrator access. Closing the Pulse window leaves this helper running. If Windows disables its startup entry, turn the option off and back on and check Windows Startup apps.
+Open **Settings → Windows Integration**. Choose Pulse or Windows for Ctrl+Shift+Esc. Pulse uses a per-user helper at sign-in. Closing the window leaves the helper running. If the helper stops, select Pulse again and check Startup apps. Elevated or secure desktops can restrict shortcut handling.
 
-The shortcut opens Pulse or restores its existing window. Windows may limit focus changes or shortcut interception on elevated or secure desktops. Windows Task Manager remains available through Ctrl+Alt+Delete or the **Windows Task Manager** button in Settings. Uninstalling Pulse removes its shortcut registration.
+To add a desktop command, check **Show Pulse Task Manager on the desktop menu**. Right-click empty desktop space and choose **Show more options** on Windows 11. The command opens Pulse or brings the current window forward.
+
+**Restore Windows defaults** stops the shortcut helper and removes both integrations without changing other preferences. Uninstalling removes this installation’s entries. Windows Task Manager remains accessible from the taskbar, Ctrl+Alt+Delete and the button in Windows Integration. These per-user options do not redirect the system executable.

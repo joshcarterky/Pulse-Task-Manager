@@ -77,6 +77,25 @@ fn save(cmd: &[u16], on: bool) -> Result<(), &'static str> {
 pub fn enabled() -> bool {
     command().and_then(|v| registered(&v)).unwrap_or(false)
 }
+fn owned(h: HWND) -> bool {
+    let mut pid = 0;
+    !h.is_null()
+        && unsafe { GetWindowThreadProcessId(h, &mut pid) != 0 }
+        && meter::same_executable(pid)
+}
+pub fn status() -> Result<(bool, bool), &'static str> {
+    let configured = registered(&command()?)?;
+    let h = helper();
+    if !h.is_null() && !owned(h) {
+        return Err("A different Pulse shortcut helper is running.");
+    }
+    Ok((configured, !h.is_null()))
+}
+#[cfg(test)]
+fn helper() -> HWND {
+    null_mut()
+}
+#[cfg(not(test))]
 fn helper() -> HWND {
     unsafe { FindWindowW(CLASS, null()) }
 }
@@ -92,6 +111,9 @@ pub fn change(on: bool) -> Result<(), &'static str> {
             save(&cmd, false)?;
             let h = helper();
             if !h.is_null() {
+                if !owned(h) {
+                    return Err("Another shortcut helper is running. Pulse left it alone.");
+                }
                 PostMessageW(h, WM_CLOSE, 0, 0);
                 for _ in 0..50 {
                     if helper().is_null() {
@@ -104,14 +126,18 @@ pub fn change(on: bool) -> Result<(), &'static str> {
             return Ok(());
         }
         if !helper().is_null() {
-            return if exists { Ok(()) } else { Err(ERROR) };
+            return if exists && owned(helper()) {
+                Ok(())
+            } else {
+                Err(ERROR)
+            };
         }
         save(&cmd, true)?;
         if let Ok(mut child) =
             std::env::current_exe().and_then(|p| Command::new(p).arg("--pulse-shortcut").spawn())
         {
             for _ in 0..100 {
-                if !helper().is_null() {
+                if owned(helper()) {
                     return Ok(());
                 }
                 if !matches!(child.try_wait(), Ok(None)) {
@@ -182,10 +208,10 @@ unsafe extern "system" fn window(h: HWND, msg: u32, wp: usize, lp: isize) -> isi
     }
 }
 
-fn launch() {
+pub fn activate_existing() -> bool {
     unsafe {
         let h = FindWindowW(w!("PulseNativeWindow"), null());
-        if !h.is_null() && IsWindowVisible(h) != 0 {
+        if owned(h) && IsWindowVisible(h) != 0 {
             let popup = GetLastActivePopup(h);
             if IsIconic(h) != 0 {
                 ShowWindowAsync(h, SW_RESTORE);
@@ -193,12 +219,19 @@ fn launch() {
             if SetForegroundWindow(popup) == 0 {
                 FlashWindow(h, 1);
             }
-        } else if std::env::current_exe()
+            return true;
+        }
+        false
+    }
+}
+
+fn launch() {
+    if !activate_existing()
+        && std::env::current_exe()
             .and_then(|p| Command::new(p).arg("--after-update").spawn())
             .is_err()
-        {
-            system::open(null_mut(), "Taskmgr.exe", "");
-        }
+    {
+        system::open(null_mut(), "Taskmgr.exe", "");
     }
 }
 
@@ -268,7 +301,10 @@ mod tests {
         assert!(save(&other, false).is_err());
         assert!(save(&other, true).is_err());
         assert!(enabled());
-        save(&mine, false).unwrap();
+        integration::set_desktop(true).unwrap();
+        integration::restore().unwrap();
+        assert_eq!(integration::desktop(), Ok(false));
+        integration::restore().unwrap();
         assert!(!enabled());
         assert_eq!(
             unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, run_key()) },

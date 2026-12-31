@@ -1,4 +1,4 @@
-#define Version "0.7.3"
+#define Version "0.7.4"
 [Setup]
 SetupIconFile=..\assets\Pulse.ico
 AppId={{891E3B76-2A7E-4EA3-B4E4-1CE52541CEEF}
@@ -67,6 +67,7 @@ begin
 end;
 
 const
+  DesktopVerb = 'Software\Classes\DesktopBackground\shell\Pulse Task Manager';
   ShortcutKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   ShortcutName = 'Pulse Task Manager Shortcut';
 
@@ -110,7 +111,15 @@ begin
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  Cmd: String;
 begin
+  if (Step = usUninstall) and RegQueryStringValue(HKCU, DesktopVerb + '\command', '', Cmd) and
+      (Cmd = ExpandConstant('"{app}\Pulse.exe" --pulse-desktop')) then begin
+    RegDeleteValue(HKCU, DesktopVerb + '\command', '');
+    RegDeleteKeyIfEmpty(HKCU, DesktopVerb + '\command');
+    RegDeleteKeyIfEmpty(HKCU, DesktopVerb);
+  end;
   if (Step = usUninstall) and OwnShortcut then begin
     StopShortcut;
     RegDeleteValue(HKCU, ShortcutKey, ShortcutName);

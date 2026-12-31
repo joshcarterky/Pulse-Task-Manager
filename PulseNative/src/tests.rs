@@ -169,6 +169,7 @@ fn render_screens() {
                     "Top20",
                     "Mini",
                     "Grouped",
+                    "Windows Integration",
                 ]
                 .iter(),
             )
@@ -182,8 +183,10 @@ fn render_screens() {
                 18 => 3,
                 19..=21 => 0,
                 22 => 1,
+                23 => 9,
                 _ => i,
             };
+            m.integration = i == 23;
             if i >= 17 {
                 m.metric = 4;
                 m.list_sort = 2;
@@ -334,6 +337,7 @@ fn render_screens() {
                 _ => {}
             }
             let (w, h, scale) = match i {
+                23 => (990, 610, 1.25),
                 21 => (399, 281, 1.),
                 0 => (1340, 815, 1.),
                 1 => (1100, 680, 1.25),
@@ -357,6 +361,29 @@ fn render_screens() {
             assert!(!ptr.is_null());
             let prev = SelectObject(dc, bmp);
             ui.draw(&mut Canvas { dc, res: &mut res }, &mut m, w, h, 16);
+            if i == 23 {
+                let controls: Vec<_> = ui
+                    .hits
+                    .iter()
+                    .filter(|(_, a)| {
+                        matches!(
+                            a,
+                            Action::Page(9)
+                                | Action::Shortcut(_)
+                                | Action::DesktopMenu(_)
+                                | Action::RestoreWindows
+                                | Action::Open("Taskmgr.exe")
+                        )
+                    })
+                    .collect();
+                // The Settings sidebar item and the Back button both navigate to page 9.
+                assert_eq!(controls.iter().filter(|(r, _)| r.0 >= 200).count(), 6);
+                for (r, _) in controls {
+                    assert!(r.0 + r.2 <= w && r.1 + r.3 <= h);
+                }
+                m.navigate(9);
+                assert!(!m.integration);
+            }
             if i == 1 {
                 assert!(
                     ui.hits
@@ -674,6 +701,8 @@ fn monitor_only_limits_actions() {
         Action::Close(Row::default(), true),
         Action::NewTask,
         Action::Startup(vec![]),
+        Action::Shortcut(true),
+        Action::DesktopMenu(true),
         Action::Service("test".into(), true, None),
         Action::BootLog,
     ] {
@@ -681,6 +710,14 @@ fn monitor_only_limits_actions() {
     }
     for action in [Action::Select((10, 1)), Action::Session(2)] {
         assert!(!m.blocks(&action, false) && m.blocks(&action, true));
+    }
+    for action in [
+        Action::Shortcut(false),
+        Action::DesktopMenu(false),
+        Action::RestoreWindows,
+        Action::Open("Taskmgr.exe"),
+    ] {
+        assert!(!m.blocks(&action, false));
     }
     assert!(!m.blocks(&Action::Update, false));
     assert!(!m.blocks(&Action::Page(1), false));

@@ -35,7 +35,7 @@ function Test-PulseSource {
  $PSNativeCommandUseErrorActionPreference=$true
  $tests=cargo test --locked --release -- --list
  if($LASTEXITCODE){throw 'Test discovery failed'}
- foreach($test in 'shortcut::tests::exact_shortcut','shortcut::tests::escape_only_once','shortcut::tests::isolated_startup_round_trip','draw::pulse_brand_sizes','archive::private_session_round_trip','updates::tests::reject_tampering','meter::counts_only','tests::monitor_only_limits_actions','tests::close_guard','network::byte_accounting','network::local_transfer','tests::elevated_integration','updates::tests::signed_artifact'){
+ foreach($test in 'integration::tests::desktop_round_trip','integration::tests::preserve_foreign_entry','shortcut::tests::exact_shortcut','shortcut::tests::escape_only_once','shortcut::tests::isolated_startup_round_trip','draw::pulse_brand_sizes','archive::private_session_round_trip','updates::tests::reject_tampering','meter::counts_only','tests::monitor_only_limits_actions','tests::close_guard','network::byte_accounting','network::local_transfer','tests::elevated_integration','updates::tests::signed_artifact'){
   if("$test"+': test' -notin $tests){throw "Missing mandatory test $test"}
  }
 }

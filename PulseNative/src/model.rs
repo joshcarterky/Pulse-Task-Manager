@@ -110,7 +110,10 @@ pub enum Action {
     Close(Row, bool),
     Rate(usize),
     Top,
-    Shortcut,
+    Integration,
+    Shortcut(bool),
+    DesktopMenu(bool),
+    RestoreWindows,
     AutoNet,
     Update,
     AutoUpdates,
@@ -150,6 +153,7 @@ pub struct Usage {
     pub last: String,
 }
 pub struct Model {
+    pub integration: bool,
     pub monitor_only: bool,
     pub auto_updates: bool,
     pub update: updates::Status,
@@ -202,6 +206,7 @@ impl Default for Model {
     fn default() -> Self {
         Self {
             boot: None,
+            integration: false,
             monitor_only: false,
             auto_updates: true,
             update: Default::default(),
@@ -268,6 +273,8 @@ impl Model {
                     | Action::Startup(_)
                     | Action::Service(..)
                     | Action::NewTask
+                    | Action::Shortcut(true)
+                    | Action::DesktopMenu(true)
                     | Action::BootLog
             ) || context && matches!(action, Action::Session(_) | Action::Select(_)))
     }
@@ -278,6 +285,7 @@ impl Model {
         }
         self.pid_filter = None;
         self.saved = None;
+        self.integration = false;
         self.page = n;
         if n != 3 {
             self.charts = Default::default();
