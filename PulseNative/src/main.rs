@@ -7,10 +7,13 @@ mod devices;
 mod diagnostics;
 mod draw;
 mod engine;
+mod insights;
+mod inspector;
 mod integration;
 mod meter;
 mod model;
 mod network;
+mod reports;
 mod sensors;
 mod shortcut;
 mod startup;
@@ -359,7 +362,12 @@ fn run_action(hwnd: HWND, action: Action) {
                     return;
                 }
             }
-            Action::Reset if !system::confirm(hwnd, "Clear this session's app usage totals?") => {
+            Action::Reset
+                if !system::confirm(
+                    hwnd,
+                    "Clear this session’s app totals, spike history and memory trends?",
+                ) =>
+            {
                 return;
             }
             _ => {}
@@ -415,6 +423,25 @@ fn run_action(hwnd: HWND, action: Action) {
                     }
                     m.y[0] = 0;
                 }
+                Action::Inspect(k) => {
+                    if let Some(row) = m.frame.rows.iter().find(|r| key(r) == k) {
+                        m.inspector = Some(inspector::Inspection::new(row.clone(), m.y[0]));
+                        SetFocus(hwnd);
+                        m.y[0] = 0;
+                        a.ui.focus = None;
+                    }
+                }
+                Action::Back => {
+                    if let Some(i) = m.inspector.take() {
+                        m.y[0] = i.scroll;
+                    }
+                    a.ui.focus = None;
+                }
+                Action::InsightTab(tab) => {
+                    m.insight_tab = tab;
+                    m.y[0] = 0;
+                    a.ui.focus = None;
+                }
                 Action::Select(k) => {
                     m.selected = Some(k);
                     if m.page != 1 {
@@ -443,6 +470,7 @@ fn run_action(hwnd: HWND, action: Action) {
                 }
                 Action::Pick(i) => m.select_sample(i),
                 Action::Reset => {
+                    m.insights = Default::default();
                     m.session_id = archive::id();
                     m.totals.clear();
                     if let Some(t) = &mut m.network {
@@ -607,7 +635,7 @@ fn menu(h: HWND, k: Key) {
                 TrackPopupMenu(p, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, null());
             DestroyMenu(p);
             match result {
-                1 => run_action(h, Action::Select(k)),
+                1 => run_action(h, Action::Inspect(k)),
                 2 => run_action(h, Action::Locate(r.path)),
                 3 | 4 => run_action(h, Action::Close(r, result == 4)),
                 6 => run_action(h, Action::FilterPid(7, r.id)),
@@ -641,7 +669,9 @@ impl App {
                 } else {
                     m.net_pending =
                         (m.auto_net || flag("--network-rates")) && !flag("--no-network");
-                    if flag("--windows-integration") {
+                    if flag("--insights") {
+                        m.navigate(11);
+                    } else if flag("--windows-integration") {
                         m.navigate(9);
                         m.integration = true;
                     } else if flag("--network") || flag("--network-rates") || m.page == 10 {
@@ -791,6 +821,14 @@ impl App {
             let (x, y) = ((pt.x as f64 / scale) as i32, (pt.y as f64 / scale) as i32);
             match msg {
                 WM_TIMER => {
+                    if self
+                        .m
+                        .inspector
+                        .as_mut()
+                        .is_some_and(inspector::Inspection::poll)
+                    {
+                        invalidate(h);
+                    }
                     if self.m.paused
                         && let Some(meter) = self.m.network.as_mut()
                     {
@@ -801,7 +839,9 @@ impl App {
                             .tx
                             .try_send((
                                 self.m.page == 3,
-                                self.m.page == 10 || self.m.page == 3 && self.m.metric == 4,
+                                self.m.inspector.is_some()
+                                    || self.m.page == 10
+                                    || self.m.page == 3 && self.m.metric == 4,
                                 self.m.page == 3 && self.m.metric == 2,
                             ))
                             .is_ok()
@@ -902,13 +942,13 @@ impl App {
                                 PostQuitMessage(2)
                             }
                             match self.count {
-                                1..=11 => {
+                                1..=12 => {
                                     self.m.navigate(self.count - 1);
                                     if self.count == 2 {
                                         self.m.y[0] = 420
                                     }
                                 }
-                                12 => {
+                                13 => {
                                     PostMessageW(h, WM_CLOSE, 0, 0);
                                 }
                                 _ => {}
@@ -1029,6 +1069,9 @@ impl App {
                     let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
                     match wp as u16 {
                         0x4D if ctrl => *act = Some(Action::Compact),
+                        VK_ESCAPE if !self.m.compact && self.m.inspector.is_some() => {
+                            *act = Some(Action::Back)
+                        }
                         VK_ESCAPE if self.m.compact => *act = Some(Action::Compact),
                         0x46 if ctrl && self.ui.edit.2 > 0 => *act = Some(Action::Search),
                         0x31..=0x39 if ctrl && !self.m.compact => {
@@ -1163,7 +1206,7 @@ unsafe extern "system" fn wnd(h: HWND, msg: u32, wp: usize, lp: isize) -> isize 
                     {
                         columns(h)
                     }
-                    Action::Select(k) => menu(h, k),
+                    Action::Select(k) | Action::Inspect(k) => menu(h, k),
                     Action::Session(id) => system::user_menu(h, id),
                     Action::Startup(row) => run_action(h, Action::Startup(row)),
                     a @ Action::Service(..) => run_action(h, a),

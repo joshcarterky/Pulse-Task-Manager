@@ -163,10 +163,13 @@ impl Ui {
         c.text(R(59, 6, 110, 64), "Pulse", 23, FG, 1);
         let icons = [
             "\u{e80f}", "\u{ecaa}", "\u{e81c}", "\u{e9d9}", "\u{e823}", "\u{e7e8}", "\u{e716}",
-            "\u{e9d5}", "\u{e713}", "\u{e713}", "\u{e968}",
+            "\u{e9d5}", "\u{e713}", "\u{e713}", "\u{e968}", "\u{e9ce}",
         ];
-        let step = 47.min((h - 186) / 11);
-        for (index, i) in [0, 1, 2, 3, 10, 4, 5, 6, 7, 8, 9].into_iter().enumerate() {
+        let step = 47.min((h - 186) / 12);
+        for (index, i) in [0, 11, 1, 2, 3, 10, 4, 5, 6, 7, 8, 9]
+            .into_iter()
+            .enumerate()
+        {
             let r = R(9, 76 + index as i32 * step, 159, step - 3);
             let active = m.page == i;
             if active || self.hot(r) {
@@ -219,7 +222,17 @@ impl Ui {
                 0,
             );
         }
-        c.text(R(202, 6, 208, 64), TITLES[m.page], 24, FG, 1);
+        c.text(
+            R(202, 6, 208, 64),
+            if m.inspector.is_some() {
+                "Inspector"
+            } else {
+                TITLES[m.page]
+            },
+            24,
+            FG,
+            1,
+        );
         let x = if m.page == 3 { 420 } else { 390 };
         let (msg, col) = if m.paused {
             ("Ⅱ   Paused", MINT)
@@ -240,6 +253,15 @@ impl Ui {
             DIM,
             0,
         );
+        if m.inspector.is_some() {
+            self.inspect_view(c, m, w, h);
+            if let Some((r, _)) = self.focus.and_then(|i| self.hits.get(i)) {
+                unsafe {
+                    DrawFocusRect(c.dc, &c.raw(r.pad(2)));
+                }
+            }
+            return;
+        }
         if m.page == 5 && m.boot.is_none() {
             self.btn(
                 c,
@@ -287,6 +309,7 @@ impl Ui {
             0 | 1 => self.overview(c, m, w, h, cores),
             2 | 3 => self.history(c, m, w, h),
             9 => self.settings(c, m, w, h),
+            11 => self.insights_view(c, m, w, h),
             _ => self.more(c, m, w, h),
         }
         if let Some((r, _)) = self.focus.and_then(|i| self.hits.get(i)) {
@@ -691,7 +714,15 @@ impl Ui {
             let x = sx + 17;
             let sz = sw - 34;
             if let Some(e) = selected {
-                let area = R(x, y + 17, sz, hh - 124);
+                self.btn(
+                    c,
+                    R(x + 3, h - 168, sz - 6, 36),
+                    "Inspect process",
+                    CYAN,
+                    BTN,
+                    Action::Inspect(key(&e)),
+                );
+                let area = R(x, y + 17, sz, hh - 168);
                 let desc = format!("{}\n\n{}", dashboard::insight(m, &e), explain(&e.name));
                 let path = if e.path.is_empty() {
                     "Location unavailable"
@@ -1343,19 +1374,20 @@ impl Ui {
         let page = m.page;
         let (headers, mut rows, note): (Vec<&str>, Vec<Vec<String>>, String) = match page {
 10=>(
- vec!["App","PID","TCP","Local TCP","UDP ports","↓ Mbps","↑ Mbps","Total Mbps"],
+ vec!["App","PID","TCP","Local","UDP","↓ Mbps","↑ Mbps","Mbps","MiB"],
  m.frame.rows.iter().filter_map(|r|{
  let link=m.links.as_ref().and_then(|v|v.links.get(&r.id)).copied().unwrap_or_default();
  let rate=m.speeds.get(&key(r)).copied().unwrap_or_default();
- if link.tcp+link.local+link.udp==0 && rate==[0.,0.]{return None}
+ let transferred=m.insights.tracks.get(&key(r)).and_then(|t|t.transfer).map(|[a,b]|a.saturating_add(b));
+ if link.tcp+link.local+link.udp==0 && rate==[0.,0.] && transferred.unwrap_or(0)==0{return None}
  let value=|v| if m.net_ready{num(v,"",3)}else{"—".into()};
- Some(vec![friendly(&r.name).into(),r.id.to_string(),link.tcp.to_string(),link.local.to_string(),link.udp.to_string(),value(rate[0]),value(rate[1]),value(rate[0]+rate[1])])
+ Some(vec![friendly(&r.name).into(),r.id.to_string(),link.tcp.to_string(),link.local.to_string(),link.udp.to_string(),value(rate[0]),value(rate[1]),value(rate[0]+rate[1]),transferred.map_or_else(||"—".into(),|v|num(v as f64/1048576.,"",2))])
  }).collect(),
  match &m.links{
  None=>"Waiting for a network sample…",
  Some(v) if v.partial=>"Windows returned partial connection data. Some apps may be missing.",
  _ if m.net_pending=>"Starting app speeds…",
- _ if m.network.is_some()=>"Live receive and send rates include local traffic. Select an app for details.",
+ _ if m.network.is_some()=>"MiB includes local traffic since tracking began. Select a process for TCP peers and transfer totals.",
  _=>"TCP connections and UDP ports can be idle. Enable speeds to measure actual traffic."
  }.into()
  ),
@@ -1433,7 +1465,7 @@ impl Ui {
                 if let Some(s) = m.session {
                     format!("Session {s} · Select Details again for all processes.")
                 } else {
-                    "Select a process for its details or right-click for actions.".into()
+                    "Select a process to inspect its file and connections. Right-click for actions.".into()
                 },
             ),
             _ => (
@@ -1541,7 +1573,7 @@ impl Ui {
             if m.descending { o.reverse() } else { o }
         });
         let offsets: &[i32] = match page {
-            10 => &[0, 23, 33, 42, 54, 66, 77, 88, 100],
+            10 => &[0, 21, 30, 37, 45, 52, 64, 76, 88, 100],
             4 => &[0, 27, 42, 55, 70, 85, 100],
             5 => &[0, 22, 38, 51, 68, 100],
             6 => &[0, 23, 35, 52, 69, 82, 100],
@@ -1616,7 +1648,7 @@ impl Ui {
                     .rows
                     .iter()
                     .find(|r| r.id.to_string() == row[1])
-                    .map(|r| Action::Select(key(r))),
+                    .map(|r| Action::Inspect(key(r))),
                 8 if matches!(row[2].as_str(), "Running" | "Stopped") => Some(Action::Service(
                     row[0].clone(),
                     row[2] == "Stopped",

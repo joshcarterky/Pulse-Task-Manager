@@ -1,6 +1,6 @@
 use super::*;
 use std::collections::VecDeque;
-pub const TITLES: [&str; 11] = [
+pub const TITLES: [&str; 12] = [
     "Overview",
     "Apps",
     "History",
@@ -12,6 +12,7 @@ pub const TITLES: [&str; 11] = [
     "Services",
     "Settings",
     "Network",
+    "Insights",
 ];
 pub const METRICS: [&str; 5] = ["CPU", "Memory", "GPU", "Disk", "Network"];
 pub const INKS: [u32; 5] = [CYAN, PURPLE, MINT, ORANGE, MINT];
@@ -103,6 +104,9 @@ pub enum Action {
     Pause,
     Sort(usize),
     Select(Key),
+    Inspect(Key),
+    Back,
+    InsightTab(usize),
     Pick(usize),
     Range(u64),
     Metric(usize),
@@ -153,6 +157,9 @@ pub struct Usage {
     pub last: String,
 }
 pub struct Model {
+    pub insights: insights::Tracker,
+    pub insight_tab: usize,
+    pub inspector: Option<inspector::Inspection>,
     pub integration: bool,
     pub monitor_only: bool,
     pub auto_updates: bool,
@@ -205,6 +212,9 @@ pub struct Model {
 impl Default for Model {
     fn default() -> Self {
         Self {
+            insights: Default::default(),
+            insight_tab: 0,
+            inspector: None,
             boot: None,
             integration: false,
             monitor_only: false,
@@ -276,7 +286,11 @@ impl Model {
                     | Action::Shortcut(true)
                     | Action::DesktopMenu(true)
                     | Action::BootLog
-            ) || context && matches!(action, Action::Session(_) | Action::Select(_)))
+            ) || context
+                && matches!(
+                    action,
+                    Action::Session(_) | Action::Select(_) | Action::Inspect(_)
+                ))
     }
 
     pub fn navigate(&mut self, n: usize) {
@@ -285,6 +299,7 @@ impl Model {
         }
         self.pid_filter = None;
         self.saved = None;
+        self.inspector = None;
         self.integration = false;
         self.page = n;
         if n != 3 {
@@ -423,6 +438,8 @@ impl Model {
             self.expanded
                 .retain(|k| f.rows.iter().any(|r| key(r) == *k));
         }
+        self.insights
+            .observe(&f, now, &time, &self.speeds, counts.as_ref());
         self.frame = f;
         if self.last.saturating_sub(self.extra_at) >= 5000 && matches!(self.page, 6 | 8) {
             self.refresh_extra()

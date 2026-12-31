@@ -170,6 +170,10 @@ fn render_screens() {
                     "Mini",
                     "Grouped",
                     "Windows Integration",
+                    "Insights",
+                    "Spikes",
+                    "Growth",
+                    "Inspector",
                 ]
                 .iter(),
             )
@@ -184,9 +188,30 @@ fn render_screens() {
                 19..=21 => 0,
                 22 => 1,
                 23 => 9,
+                24..=26 => 11,
+                27 => 10,
                 _ => i,
             };
             m.integration = i == 23;
+            if i >= 24 {
+                m = fixture();
+                m.page = 11;
+                m.insight_tab = i - 24;
+                m.net_ready = true;
+                m.speeds.insert((10, 1), [18.4, 2.5]);
+                m.insights.leaders[3] = Some(((10, 1), 20.9));
+                m.insights.tracks.get_mut(&(10, 1)).unwrap().transfer = Some([123456789, 3456789]);
+                m.frame.rows[0].private = 520 * 1048576;
+                if i == 26 {
+                    m.insights.tracks.get_mut(&(10, 1)).unwrap().growth = Some((180 * 1048576, 10));
+                }
+                if i == 27 {
+                    m.page = 10;
+                    let mut ins = inspector::Inspection::new(m.frame.rows[0].clone(), 0);
+                    ins.result = "No local file available".into();
+                    m.inspector = Some(ins);
+                }
+            }
             if i >= 17 {
                 m.metric = 4;
                 m.list_sort = 2;
@@ -202,6 +227,13 @@ fn render_screens() {
                         },
                     );
                 }
+                snapshot.peers.insert(
+                    10,
+                    vec![
+                        "192.0.2.15:443".parse().unwrap(),
+                        "[2001:db8::1]:443".parse().unwrap(),
+                    ],
+                );
                 m.links = Some(snapshot);
             }
             if i == 19 {
@@ -361,6 +393,16 @@ fn render_screens() {
             assert!(!ptr.is_null());
             let prev = SelectObject(dc, bmp);
             ui.draw(&mut Canvas { dc, res: &mut res }, &mut m, w, h, 16);
+            if (24..=26).contains(&i) {
+                assert!(
+                    ui.hits
+                        .iter()
+                        .any(|(_, a)| matches!(a, Action::Inspect((10, 1))))
+                );
+            }
+            if i == 27 {
+                assert!(ui.hits.iter().any(|(_, a)| matches!(a, Action::Back)));
+            }
             if i == 23 {
                 let controls: Vec<_> = ui
                     .hits
@@ -407,7 +449,7 @@ fn render_screens() {
                 assert!(
                     ui.hits
                         .iter()
-                        .any(|(_, a)| matches!(a, Action::Select((10, 1))))
+                        .any(|(_, a)| matches!(a, Action::Inspect((10, 1))))
                 );
                 assert!(ui.hits.iter().any(|(_, a)| matches!(a, Action::Network)));
             }
@@ -708,7 +750,11 @@ fn monitor_only_limits_actions() {
     ] {
         assert!(m.blocks(&action, false) && m.blocks(&action, true));
     }
-    for action in [Action::Select((10, 1)), Action::Session(2)] {
+    for action in [
+        Action::Inspect((10, 1)),
+        Action::Select((10, 1)),
+        Action::Session(2),
+    ] {
         assert!(!m.blocks(&action, false) && m.blocks(&action, true));
     }
     for action in [

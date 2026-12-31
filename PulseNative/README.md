@@ -1,6 +1,18 @@
-# Pulse Native 0.6 for Windows x64
+# Pulse Native 0.8 for Windows x64
 
-Open release/Pulse.exe or its identical copy release/PulseNative.exe. Both the UI and engine use Rust. No installer or .NET runtime is required. Pulse leaves the Windows Task Manager shortcut alone.
+Open Pulse Task Manager from Start or use the shortcut you configured in Settings. The interface and monitoring engine use Rust.
+
+## Insights and Inspector
+
+**Insights → Right now** shows the leading process for each reading. System CPU, memory, GPU and disk activity are highlighted at 85%. Process I/O can include devices other than disk. A high reading is a clue, not a diagnosis.
+
+**Spikes** keeps 120 events in memory, including processes that exited. It tracks the leading process at each sample for CPU (25%), GPU (70%), I/O (50 MiB/s), network (50 Mbps) and private memory gain (128 MiB since the previous sample). Readings for the same process and metric within 15 seconds are combined, retaining the highest reading and its time. Shorter bursts between samples can be missed.
+
+**Memory growth** flags an increase of at least 128 MiB and 20% over ten roughly one-minute intervals, with increases over 1 MiB in at least eight. Long gaps reset the trend. Caches and active work can also cause growth. Recheck when the app is idle. Pulse never closes an app automatically.
+
+Select a live row in Insights, Details or Network, or choose **Inspect process** in Apps. Escape goes back. Descriptions are based on common filenames. Check the path and signature before relying on the name. Pulse checks the current file on disk. Windows catalog signatures and online revocation are outside this check.
+
+**Network** shows receive and send speeds in Mbps and the combined tracked amount in MiB for each running process. Inspector splits the totals and shows up to 64 current TCP peer addresses and ports. A connection does not mean data is moving. UDP ports have no peer listed. App history contains aggregated app totals. Resetting session totals clears spikes and growth history too.
 
 The window title shows your installed version. The green Live indicator shows how often the statistics refresh. Change the interval in Settings.
 
@@ -36,7 +48,7 @@ The optional service runs as LocalService and stops after the reader disconnects
 
 Settings → Show app speeds at launch controls future launches. Network → Stop network counts ends this session's tracking. The --no-network flag skips automatic tracking for one launch. The previous three-field settings file remains readable. When you change a preference, a fourth field stores the startup toggle.
 
-Rates use real-time Windows network events and may be bursty, particularly at refresh periods under a second. Local traffic, short-lived processes, virtual adapters, event delays and differing measurement layers can affect comparisons with adapter totals. Pulse keeps byte counts in memory without recording packet contents, addresses or event files. The Windows data usage button opens system history.
+Rates use real-time Windows network events and may be bursty, particularly at refresh periods under a second. Local traffic, short-lived processes, virtual adapters, event delays and differing measurement layers can affect comparisons with adapter totals. Pulse keeps byte counts and live TCP peer addresses in memory. It saves no packet contents, addresses or network event files. The Windows data usage button opens system history.
 
 ## Controls
 
@@ -62,7 +74,7 @@ Rust 1.101.0 x86_64-pc-windows-gnu, windows-sys 0.59.0 and roxmltree 0.20.0 are 
     cargo build --locked --release
     & ./target/release/pulse_native.exe --smoke | Out-Null
 
-The offscreen smoke check cycles through 11 views. Render tests use sample data. The Icons test uses local executable icons. The isolated diagnostics test creates and terminates its own child. The separate privileged network test runs with the test executable and --exact network::local_transfer --ignored --nocapture.
+The offscreen smoke check cycles through 12 views. Render tests use sample data. The Icons test uses local executable icons. The isolated diagnostics test creates and terminates its own child. The separate privileged network test runs with the test executable and --exact network::local_transfer --ignored --nocapture.
 
 For the current build, use PowerShell 7.4 or newer from a standard Windows desktop account. Keep Task Manager on Processes at normal refresh, with both apps visible and idle. Run this from the PulseNative folder.
 

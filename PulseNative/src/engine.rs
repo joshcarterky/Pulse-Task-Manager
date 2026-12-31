@@ -21,6 +21,7 @@ pub struct Row {
     pub parent: u32,
     pub born: u64,
     pub ram: u64,
+    pub private: u64,
     pub cpu: f64,
     pub io: f64,
     pub gpu: f64,
@@ -204,6 +205,7 @@ impl Engine {
                     parent: read64(data, 88) as u32,
                     born: created + 504911232000000000,
                     ram,
+                    private: read64(data, 200), // x64 SYSTEM_PROCESS_INFORMATION.PrivatePageCount
                     cpu,
                     io,
                     gpu: *self.counters.pid.get(&id).unwrap_or(&f64::NAN),
@@ -282,10 +284,9 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(500));
         let s = e.sample(1).unwrap();
         assert!((0.0..=100.).contains(&s.cpu));
-        assert!(
-            s.rows
-                .iter()
-                .any(|r| r.id == std::process::id() && !r.path.is_empty() && r.cpu.is_finite())
-        );
+        assert!(s.rows.iter().any(|r| r.id == std::process::id()
+            && r.private > 0
+            && !r.path.is_empty()
+            && r.cpu.is_finite()));
     }
 }

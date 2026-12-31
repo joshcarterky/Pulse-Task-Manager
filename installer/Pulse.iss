@@ -1,4 +1,4 @@
-#define Version "0.7.4"
+#define Version "0.8.0"
 [Setup]
 SetupIconFile=..\assets\Pulse.ico
 AppId={{891E3B76-2A7E-4EA3-B4E4-1CE52541CEEF}

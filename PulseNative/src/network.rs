@@ -35,7 +35,7 @@ fn local_transfer() {
 use windows_sys::Win32::NetworkManagement::IpHelper::*;
 
 // Windows owner tables have a DWORD row count followed by DWORD-aligned records.
-// Keep only per-PID counts. A socket is not evidence of traffic.
+// Peer addresses are kept only for the current snapshot. A socket does not imply traffic.
 #[derive(Default, Clone, Copy)]
 pub struct Links {
     pub tcp: u32,
@@ -44,6 +44,7 @@ pub struct Links {
 }
 #[derive(Default)]
 pub struct Snapshot {
+    pub peers: HashMap<u32, Vec<std::net::SocketAddr>>,
     pub links: HashMap<u32, Links>,
     pub partial: bool,
 }
@@ -104,7 +105,13 @@ impl Snapshot {
             if tcp && af == 2 {
                 for r in rows!(MIB_TCPROW_OWNER_PID) {
                     if r.dwState == 5 {
-                        self.add(r.dwOwningPid, r.dwRemoteAddr.to_ne_bytes()[0] == 127)
+                        self.add(
+                            r.dwOwningPid,
+                            std::net::SocketAddr::from((
+                                r.dwRemoteAddr.to_ne_bytes(),
+                                u16::from_be(r.dwRemotePort as u16),
+                            )),
+                        )
                     }
                 }
             } else if tcp {
@@ -113,9 +120,14 @@ impl Snapshot {
                         let ip = std::net::Ipv6Addr::from(r.ucRemoteAddr);
                         self.add(
                             r.dwOwningPid,
-                            ip.is_loopback()
-                                || ip.to_ipv4_mapped().is_some_and(|v| v.is_loopback()),
-                        )
+                            std::net::SocketAddrV6::new(
+                                ip,
+                                u16::from_be(r.dwRemotePort as u16),
+                                0,
+                                r.dwRemoteScopeId,
+                            )
+                            .into(),
+                        );
                     }
                 }
             } else if af == 2 {
@@ -131,7 +143,12 @@ impl Snapshot {
         }
         false
     }
-    fn add(&mut self, id: u32, local: bool) {
+    fn add(&mut self, id: u32, addr: std::net::SocketAddr) {
+        let local = addr.ip().to_canonical().is_loopback();
+        let list = self.peers.entry(id).or_default();
+        if list.len() < 64 {
+            list.push(addr);
+        }
         let links = self.links.entry(id).or_default();
         if local {
             links.local += 1
@@ -166,6 +183,7 @@ fn local_connections() {
         assert!(!snap.partial);
         let a = snap.links[&std::process::id()];
         assert!(a.local >= 2 && a.udp >= 1);
+        assert!(snap.peers[&std::process::id()].contains(&listener.local_addr().unwrap()));
         println!(
             "Verified {ip} PID ownership, {} PIDs with sockets",
             snap.links.len()
