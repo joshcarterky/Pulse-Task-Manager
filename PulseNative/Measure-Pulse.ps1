@@ -1,6 +1,9 @@
 #requires -Version 7.4
 param([Parameter(Mandatory)][string]$Candidate,[switch]$RequireService,[ValidateRange(10,3600)][int]$Seconds=60,[ValidateRange(1,10)][int]$Runs=2)
 $ErrorActionPreference='Stop'
+if(-not ('Measure.PulseWindowState' -as [type])){
+    Add-Type -Name PulseWindowState -Namespace Measure -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);'
+}
 $exe=(Resolve-Path $Candidate).Path
 $name=[IO.Path]::GetFileNameWithoutExtension($exe)
 $dir=Join-Path $PSScriptRoot ("work/compare-"+[Guid]::NewGuid())
@@ -70,6 +73,10 @@ try{
   $t=$clock.Elapsed.TotalSeconds
   foreach($p in ($targets+@($windows))){
    $p.Refresh()
+   if(($p.Id -eq $app.Id -or $p.Id -eq $windows.Id) -and
+      ($p.MainWindowHandle -eq [intptr]::Zero -or [Measure.PulseWindowState]::IsIconic($p.MainWindowHandle))){
+       throw "Benchmark window missing or minimized: $($p.Id)"
+   }
    $cpuTime=$p.CPU
    if($null -eq $cpuTime -and $p.Id -eq $svc.ProcessId){
     $raw=Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$($p.Id)"
